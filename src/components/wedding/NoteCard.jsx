@@ -13,7 +13,12 @@ import {
 const imageCache = new Map();
 
 function cacheKey(note, scale) {
-  return `${note.id || 'note'}:${note.body?.length || 0}:${note.guests?.full_name || ''}:${scale}`;
+  try {
+    const fontId = window.__ogeNoteFontId || 'none';
+    return `${note.id || 'note'}:${note.body?.length || 0}:${note.guests?.full_name || ''}:${scale}:${fontId}`;
+  } catch {
+    return `${note.id || 'note'}:${note.body?.length || 0}:${note.guests?.full_name || ''}:${scale}`;
+  }
 }
 
 /**

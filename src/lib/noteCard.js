@@ -8,6 +8,8 @@
  * same paper — and export strictly as PNG or JPEG.
  */
 
+import { NOTE_FONTS, readNoteFont } from './appearance.js';
+
 export const NOTE_CARD_WIDTH = 1000;
 export const NOTE_CARD_HEIGHT = 1400;
 
@@ -60,12 +62,44 @@ const FONT_LOADS = [
   `700 46px ${FONT_SCRIPT}`,
   `400 22px ${FONT_SANS}`,
   `500 22px ${FONT_SANS}`,
+  `400 46px "Special Elite", "Courier New", monospace`,
+  `400 46px "Pinyon Script", "Great Vibes", cursive`,
 ];
 
+/* ------------------------------------------------------------------ *
+ * Preferred handwriting
+ * ------------------------------------------------------------------ */
+
+const FONT_BY_ID = Object.fromEntries(NOTE_FONTS.map((font) => [font.id, font]));
+
 /**
- * Waits for the three families to be usable by canvas text. Resolves even when a
- * family is missing (the canvas falls back to the CSS fallback stack), it never
- * fabricates a font that isn't there.
+ * The font a card should use right now. `window.__ogeNoteFontId` wins so a
+ * preview can draw a font the guest has not saved yet; otherwise the saved
+ * preference is read from the store.
+ */
+function preferredFontId() {
+  if (typeof window !== 'undefined' && window.__ogeNoteFontId) return window.__ogeNoteFontId;
+  try {
+    return readNoteFont();
+  } catch {
+    return NOTE_FONTS[0].id;
+  }
+}
+
+function noteFont() {
+  return FONT_BY_ID[preferredFontId()] || NOTE_FONTS[0];
+}
+
+/** Canvas `font` string for the chosen handwriting at a given pixel size. */
+function noteFontSpec(size) {
+  const font = noteFont();
+  return `${font.style} ${font.weight} ${size}px ${font.family}`;
+}
+
+/**
+ * Waits for the families used by note cards to be usable by canvas text. The two
+ * new handwriting options are loaded here too, so any card — including the live
+ * preview in the settings — lands on the chosen face instead of its fallback.
  */
 export async function ensureNoteCardFonts() {
   if (typeof document === 'undefined' || !document.fonts) return false;
@@ -73,7 +107,8 @@ export async function ensureNoteCardFonts() {
     await Promise.all(FONT_LOADS.map((font) => document.fonts.load(font).catch(() => null)));
     await document.fonts.ready;
     return true;
-  } catch {
+  } catch (e) {
+    console.warn('Note card font load failed', e);
     return false;
   }
 }
@@ -118,24 +153,24 @@ function paperEdgePath(ctx, width, height, rand) {
   const step = 26;
   const wobble = 7;
   ctx.beginPath();
-  const edge = (from, to, axis) => {
+  const edge = (from, to) => {
     const points = [];
     for (let value = from; value <= to; value += step) points.push(value);
     points.push(to);
     return points;
   };
 
-  const top = edge(inset, width - inset, 'x');
+  const top = edge(inset, width - inset);
   ctx.moveTo(top[0], inset + (rand() - 0.5) * wobble);
   top.forEach((x) => ctx.lineTo(x, inset + (rand() - 0.5) * wobble * 2));
 
-  const right = edge(inset, height - inset, 'y');
+  const right = edge(inset, height - inset);
   right.forEach((y) => ctx.lineTo(width - inset + (rand() - 0.5) * wobble * 2, y));
 
-  const bottom = edge(width - inset, inset, 'x');
+  const bottom = edge(width - inset, inset);
   bottom.forEach((x) => ctx.lineTo(x, height - inset + (rand() - 0.5) * wobble * 2));
 
-  const left = edge(height - inset, inset, 'y');
+  const left = edge(height - inset, inset);
   left.forEach((y) => ctx.lineTo(inset + (rand() - 0.5) * wobble * 2, y));
 
   ctx.closePath();
@@ -289,16 +324,19 @@ function wrapLines(ctx, text, maxWidth) {
 }
 
 function fitBody(ctx, text, { maxWidth, maxHeight }) {
-  const sizes = [44, 41, 38, 35, 32, 29, 26];
+  const { sizeScale: scale, lineHeight } = noteFont();
+  const sizes = [44, 41, 38, 35, 32, 29, 26].map((s) => Math.round(s * scale));
   let best = null;
 
   for (const size of sizes) {
-    ctx.font = `italic 400 ${size}px ${FONT_BODY}`;
+    ctx.font = noteFontSpec(size);
     const lines = wrapLines(ctx, text, maxWidth);
-    const lineHeight = Math.round(size * 1.55);
-    const height = lines.length * lineHeight;
-    best = { size, lineHeight, lines, height };
-    if (height <= maxHeight) return best;
+    const lh = Math.round(size * lineHeight);
+    const height = lines.length * lh;
+    if (height > 0) {
+      best = { size, lineHeight: lh, lines, height };
+      if (height <= maxHeight) return best;
+    }
   }
 
   // Longer than one card can hold: keep whole lines and ellipsize.
@@ -368,7 +406,7 @@ function drawCard(ctx, { text, guestName, createdAt }, width, height, seed) {
   const body = fitBody(ctx, text, { maxWidth: bodyWidth, maxHeight: bodyBottom - bodyTop });
 
   ctx.fillStyle = PALETTE.ink;
-  ctx.font = `italic 400 ${body.size}px ${FONT_BODY}`;
+  ctx.font = noteFontSpec(body.size);
   ctx.textAlign = 'center';
   let cursorY = bodyTop + body.lineHeight * 0.8;
   body.lines.forEach((line) => {
@@ -424,7 +462,7 @@ export function renderNoteCard(ctx, note, { scale = 1, width = NOTE_CARD_WIDTH, 
     },
     width,
     height,
-    hashSeed(String(note?.id || note?.body || 'note')),
+    hashSeed(String(note?.id || note?.body || 'note') + '|' + (preferredFontId() || 'none')),
   );
   ctx.restore();
 }
@@ -510,4 +548,18 @@ export async function downloadNoteCard(note, { format = 'png', scale = 2, qualit
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
   return { blob, fileName: link.download, width: canvas.width, height: canvas.height };
+}
+
+/**
+ * Preloads the fonts needed for note card rendering. Call this once when the
+ * app starts to ensure fonts are available when the user opens the note card
+ * preview or downloads a card.
+ */
+export async function preloadNoteCardFonts() {
+  await ensureNoteCardFonts();
+}
+
+// Expose a method to clean up any resources used by the note card module.
+export function disposeNoteCardResources() {
+  noisePatternSource = null;
 }

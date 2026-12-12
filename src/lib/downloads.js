@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import { createNoteCardCanvas, ensureNoteCardFonts, noteCardToBlob } from './noteCard.js';
 import { resolvedGuestName } from './attribution.js';
+import { readNoteFont, NOTE_FONTS } from './appearance.js';
 
 /**
  * Download manager for the gallery.
@@ -8,7 +9,6 @@ import { resolvedGuestName } from './attribution.js';
  * One code path serves the three global filters and the per-item saves, so a
  * photo pulled out on its own is byte-identical to the one inside the archive.
  */
-
 export const DOWNLOAD_FILTERS = [
   { id: 'all', label: 'Download All Items' },
   { id: 'media', label: 'Download Photos/Videos Only' },
@@ -16,6 +16,7 @@ export const DOWNLOAD_FILTERS = [
 ];
 
 const FILTER_IDS = DOWNLOAD_FILTERS.map((entry) => entry.id);
+export const NOTE_PREVIEW_CACHE = new Map();
 
 /** How many items each filter would produce. */
 export function downloadCounts({ media = [], notes = [] } = {}) {
@@ -31,13 +32,10 @@ export function downloadCounts({ media = [], notes = [] } = {}) {
   };
 }
 
-/**
- * Pure filter: the modal's radio state maps to exactly this. An unknown filter
- * is a programming error, not something to silently widen to "all".
- */
+/**\n * Pure filter: the modal's radio state maps to exactly this. An unknown filter\n * is a programming error, not something to silently widen to "all".\n */
 export function selectDownloadItems({ media = [], notes = [], filter = 'all' } = {}) {
   if (!FILTER_IDS.includes(filter)) {
-    throw new TypeError(`Unknown download filter "${filter}" (expected ${FILTER_IDS.join(', ')})`);
+    throw new TypeError(`Unknown download filter \"${filter}\" (expected ${FILTER_IDS.join(', ')})`);
   }
   const noteCards = notes.filter((note) => (note?.body || '').trim().length > 0);
   if (filter === 'media') return { media: [...media], notes: [] };
@@ -54,18 +52,15 @@ function slugify(value) {
       .slice(0, 40) || 'guest'
   );
 }
-
 export function mediaFileName(item, index, guestName) {
   const ext = item?.type === 'video' ? 'mp4' : 'jpg';
   const kind = item?.type === 'video' ? 'video' : 'photo';
   return `${String(index + 1).padStart(3, '0')}-${kind}-by-${slugify(resolvedGuestName(guestName))}.${ext}`;
 }
-
 export function noteDownloadName(note, index, guestName) {
   const stamp = String(note?.created_at || '').slice(0, 10) || 'note';
   return `${String(index + 1).padStart(3, '0')}-note-by-${slugify(resolvedGuestName(guestName))}-${stamp}.png`;
 }
-
 export async function fetchBlob(url) {
   const response = await fetch(url, { mode: 'cors' });
   if (!response.ok) {
@@ -88,7 +83,7 @@ export function saveBlob(blob, fileName) {
 }
 
 /** Individual save for one photo, video, or note card. */
-export async function saveItem({ item, kind = 'media', guestName, index = 0 }) {
+export async function saveItem({ item, kind = 'media', guestName, index = 0 } = {}) {
   if (kind === 'note') {
     await ensureNoteCardFonts();
     const canvas = createNoteCardCanvas(
@@ -107,11 +102,7 @@ export async function saveItem({ item, kind = 'media', guestName, index = 0 }) {
   return saveBlob(blob, mediaFileName(item, index, guestName));
 }
 
-/**
- * Builds the archive for one filter. Fetch and render failures are collected
- * rather than aborting the whole download — the caller reports how many of how
- * many items actually made it in.
- */
+/**\n * Builds the archive for one filter. Fetch and render failures are collected\n * rather than aborting the whole download — the caller reports how many of how\n * many items actually made it in.\n */
 export async function buildGalleryZip({
   media = [],
   notes = [],
@@ -164,8 +155,9 @@ export async function buildGalleryZip({
   }
 
   onProgress({ done: total, total, label: 'Zipping…' });
-  const blob = await zip.generateAsync({ type: 'blob' }, (meta) =>
-    onProgress({ done: total, total, label: `Zipping… ${Math.round(meta.percent)}%` }),
+  const blob = await zip.generateAsync(
+    { type: 'blob' },
+    (meta) => onProgress({ done: total, total, label: `Zipping… ${Math.round(meta.percent)}%` }),
   );
 
   return { blob, name: zipName, total, included: total - failures.length, failures };

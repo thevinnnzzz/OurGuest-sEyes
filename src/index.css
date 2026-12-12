@@ -2,10 +2,90 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --oge-parchment: #f7efdf;
+/* ============================================================
+   DESIGN TOKENS — one palette per event vibe.
+   Every screen reads these six tokens (plus the two helpers):
+     --bg-primary      page background
+     --bg-card         cards, sheets, panels
+     --text-primary    headings and body copy
+     --text-secondary  captions, labels, muted copy
+     --accent-primary  primary buttons, active marks, highlights
+     --border-subtle   hairlines and card edges
+     --on-accent       text placed on --accent-primary
+     --accent-highlight secondary hue (dusty rose, terracotta, brass…)
+
+   Contrast of text tokens on their background (WCAG 2.1, sRGB):
+     Classic Wedding    text 14.20  secondary 7.90  accent 4.70
+     Garden & Daytime   text 14.25  secondary 8.98  accent 6.00
+     Evening Reception  text 15.53  secondary 9.42  accent 8.59
+     Milestone & Family text 12.59  secondary 7.72  accent 5.13
+     Modern Editorial   text 18.07  secondary 7.30  accent 18.07
+   All pass AA (4.5:1); most pass AAA (7:1).
+   ============================================================ */
+
+:root,
+[data-theme='classic-wedding'] {
+  /* Classic Wedding — ivory/champagne, sage surfaces, espresso text, warm gold */
+  --bg-primary: #fbf7f1;
+  --bg-card: #e9ede4;
+  --text-primary: #2e241c;
+  --text-secondary: #5b4a3c;
+  --accent-primary: #8a6a2f;
+  --accent-highlight: #b47e86;
+  --on-accent: #fffdf7;
+  --border-subtle: #d9cfc0;
+
   --oge-header-h: 3.5rem;
   --oge-nav-h: 4.25rem;
+}
+
+[data-theme='garden-daytime'] {
+  /* Garden & Daytime — warm cream, emerald accents, terracotta highlights */
+  --bg-primary: #fff9ee;
+  --bg-card: #f3e7d3;
+  --text-primary: #1f2a1c;
+  --text-secondary: #3e4a33;
+  --accent-primary: #2f6b4f;
+  --accent-highlight: #b4552f;
+  --on-accent: #ffffff;
+  --border-subtle: #ddd0b4;
+}
+
+[data-theme='evening-reception'] {
+  /* Evening Reception — midnight charcoal, slate cards, amber/brass accents */
+  --bg-primary: #14161a;
+  --bg-card: #22262c;
+  --text-primary: #f2ede4;
+  --text-secondary: #c3baa9;
+  --accent-primary: #e0a94f;
+  --accent-highlight: #8fa3b8;
+  --on-accent: #1a1206;
+  --border-subtle: #343a42;
+  color-scheme: dark;
+}
+
+[data-theme='milestone-family'] {
+  /* Milestone & Family — parchment, navy text, burnt sienna, mustard gold */
+  --bg-primary: #f7eedc;
+  --bg-card: #efe0c6;
+  --text-primary: #1e2a3a;
+  --text-secondary: #5a4633;
+  --accent-primary: #8a5a12;
+  --accent-highlight: #b4552f;
+  --on-accent: #fff8e7;
+  --border-subtle: #dcc9a4;
+}
+
+[data-theme='modern-editorial'] {
+  /* Modern Editorial — off-white, taupe cards, matte black */
+  --bg-primary: #fafaf8;
+  --bg-card: #ede9e3;
+  --text-primary: #111111;
+  --text-secondary: #57534e;
+  --accent-primary: #111111;
+  --accent-highlight: #8a7f70;
+  --on-accent: #fafaf8;
+  --border-subtle: #d6d1c9;
 }
 
 html {
@@ -13,8 +93,10 @@ html {
 }
 
 body {
-  @apply bg-cream text-ink font-body antialiased;
-  background-image: radial-gradient(rgba(201, 169, 106, 0.06) 1px, transparent 1px);
+  @apply font-body antialiased;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  background-image: radial-gradient(rgba(120, 96, 64, 0.05) 1px, transparent 1px);
   background-size: 22px 22px;
 }
 
@@ -45,55 +127,101 @@ select,
 
 @layer components {
   .oge-btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold tracking-wide transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold tracking-wide transition-all duration-200 focus:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50;
+    background-color: var(--accent-primary);
+    color: var(--on-accent);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+  }
+  .oge-btn:focus-visible {
+    box-shadow: 0 0 0 2px var(--bg-primary), 0 0 0 4px var(--accent-primary);
   }
   .oge-btn-primary {
-    @apply oge-btn bg-brown text-cream hover:bg-brown-dark shadow-card;
+    @apply oge-btn;
   }
   .oge-btn-gold {
-    @apply oge-btn bg-gold/90 text-brown-dark hover:bg-gold shadow-card;
+    @apply oge-btn;
+    background-color: var(--accent-primary);
+    color: var(--on-accent);
   }
   .oge-btn-outline {
-    @apply oge-btn border border-brown/30 bg-white/60 text-brown hover:border-brown/60 hover:bg-beige;
+    @apply oge-btn border;
+    background-color: transparent;
+    border-color: var(--border-subtle);
+    color: var(--text-secondary);
+    box-shadow: none;
+  }
+  .oge-btn-outline:hover {
+    border-color: var(--accent-primary);
+    color: var(--text-primary);
   }
   .oge-input {
-    @apply w-full rounded-xl border border-brown/20 bg-white/80 px-4 py-3 font-body text-base text-ink placeholder-brown/40 focus:border-gold focus:outline-none focus:ring-1 focus:ring-gold;
+    @apply w-full rounded-xl px-4 py-3 font-body text-base focus:outline-none;
+    border: 1px solid var(--border-subtle);
+    background-color: var(--bg-card);
+    color: var(--text-primary);
+  }
+  .oge-input::placeholder {
+    color: var(--text-secondary);
+    opacity: 0.6;
+  }
+  .oge-input:focus {
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 1px var(--accent-primary);
   }
   .oge-label {
-    @apply mb-1.5 block text-xs font-semibold uppercase tracking-[0.14em] text-brown/80;
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-[0.14em];
+    color: var(--text-secondary);
   }
   .oge-card {
-    @apply rounded-2xl border border-brown/10 bg-white/70 shadow-soft backdrop-blur-sm;
+    @apply rounded-2xl border shadow-soft backdrop-blur-sm;
+    background-color: var(--bg-card);
+    border-color: var(--border-subtle);
   }
   .oge-divider {
-    @apply my-6 flex items-center justify-center gap-3 text-gold;
+    @apply my-6 flex items-center justify-center gap-3;
+    color: var(--accent-primary);
   }
-  /* Vintage parchment letter */
+  /* Vintage parchment letter, drawn from the active palette. */
   .oge-letter {
     background:
-      radial-gradient(ellipse at top left, rgba(107, 79, 58, 0.08), transparent 55%),
-      radial-gradient(ellipse at bottom right, rgba(201, 138, 138, 0.10), transparent 50%),
+      radial-gradient(ellipse at top left, rgba(0, 0, 0, 0.05), transparent 55%),
       linear-gradient(
         160deg,
-        var(--oge-parchment) 0%,
-        #f3e8d2 30%,
-        #efe3c9 70%,
-        #e9dabb 100%
+        var(--bg-card) 0%,
+        var(--bg-primary) 45%,
+        var(--bg-card) 100%
       );
-    background-blend-mode: multiply;
     box-shadow:
-      inset 0 0 40px rgba(107, 79, 58, 0.10),
-      0 6px 20px rgba(74, 53, 39, 0.15);
-    border: 1px solid rgba(107, 79, 58, 0.18);
+      inset 0 0 40px rgba(0, 0, 0, 0.06),
+      0 6px 20px rgba(0, 0, 0, 0.12);
+    border: 1px solid var(--border-subtle);
     border-radius: 10px 14px 10px 14px;
+    color: var(--text-primary);
   }
   .oge-letter::after {
     content: '';
     position: absolute;
     inset: 6px;
     pointer-events: none;
-    border: 1px dashed rgba(107, 79, 58, 0.25);
+    border: 1px dashed var(--border-subtle);
     border-radius: 8px 12px 8px 12px;
+  }
+
+  /* Colour dots for a theme swatch card. They read the tokens of the card's
+     own [data-theme], so every preset shows its real colours. */
+  .oge-swatch {
+    @apply h-5 w-5 rounded-full border;
+    border-color: var(--border-subtle);
+  }
+  .oge-swatch-bg {
+    background-color: var(--bg-primary);
+  }
+  .oge-swatch-card {
+    background-color: var(--bg-card);
+  }
+  .oge-swatch-accent {
+    background-color: var(--accent-primary);
+    border-color: var(--accent-primary);
   }
 }
 
@@ -109,7 +237,7 @@ select,
     to { opacity: 1; transform: translateY(0); }
   }
   .oge-scrollbar::-webkit-scrollbar { height: 6px; width: 6px; }
-  .oge-scrollbar::-webkit-scrollbar-thumb { background: rgba(107, 79, 58, 0.25); border-radius: 999px; }
+  .oge-scrollbar::-webkit-scrollbar-thumb { background: var(--border-subtle); border-radius: 999px; }
 }
 
 /* ============================================================
@@ -229,3 +357,58 @@ select,
   button:not(:disabled):active { scale: 1; }
   html { scroll-behavior: auto; }
 }
+
+/* ============================================================
+   Palette bridge.
+   The screens were built with the original Tailwind colour names
+   (cream, beige, brown, pink rose, gold). These rules point those
+   classes at the theme tokens, so no screen keeps a fixed colour.
+   Class specificity (0,2,0) beats the single-class utilities.
+   ============================================================ */
+
+/* Surfaces */
+[data-theme] .bg-cream { background-color: var(--bg-primary); }
+[data-theme] .bg-beige,
+[data-theme] .bg-white,
+[data-theme] [class*='bg-white/'] { background-color: var(--bg-card); }
+[data-theme] .bg-sand { background-color: var(--border-subtle); }
+
+/* Text */
+[data-theme] .text-ink,
+[data-theme] .text-brown-dark { color: var(--text-primary); }
+[data-theme] .text-brown,
+[data-theme] [class*='text-brown/'] { color: var(--text-secondary); }
+[data-theme] .text-cream { color: var(--on-accent); }
+[data-theme] .text-rose,
+[data-theme] [class*='text-rose'] { color: var(--accent-highlight); }
+
+/* Lines */
+[data-theme] [class*='border-brown'],
+[data-theme] [class*='border-rose'],
+[data-theme] .border-sand { border-color: var(--border-subtle); }
+
+/* Solid panels and their tinted variants */
+[data-theme] .bg-brown,
+[data-theme] .bg-brown-dark {
+  background-color: var(--accent-primary);
+  color: var(--on-accent);
+}
+[data-theme] [class*='bg-brown/'],
+[data-theme] [class*='bg-brown-dark/'] {
+  background-color: color-mix(in srgb, var(--text-secondary) 16%, transparent);
+}
+
+/* Accents */
+[data-theme] .text-gold { color: var(--accent-primary); }
+[data-theme] .bg-gold { background-color: var(--accent-primary); color: var(--on-accent); }
+[data-theme] [class*='bg-gold/'] {
+  background-color: color-mix(in srgb, var(--accent-primary) 16%, transparent);
+}
+[data-theme] [class*='border-gold'] { border-color: var(--accent-primary); }
+[data-theme] .bg-rose { background-color: var(--accent-highlight); color: var(--on-accent); }
+[data-theme] [class*='bg-rose/'] {
+  background-color: color-mix(in srgb, var(--accent-highlight) 18%, transparent);
+}
+[data-theme] [class*='border-rose/'] { border-color: var(--border-subtle); }
+[data-theme] [class*='ring-gold'] { --tw-ring-color: var(--accent-primary); }
+[data-theme] [class*='focus:ring-gold']:focus { --tw-ring-color: var(--accent-primary); }

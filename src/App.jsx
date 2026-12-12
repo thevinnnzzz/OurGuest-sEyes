@@ -8,6 +8,8 @@ import Dashboard from './pages/admin/Dashboard.jsx';
 import GuestRegister from './pages/wedding/GuestRegister.jsx';
 import GuestGallery from './pages/wedding/GuestGallery.jsx';
 import HeartLoader from './components/ui/HeartLoader.jsx';
+import { useAppTheme } from './hooks/useAppearance.js';
+import { applyAppTheme } from './lib/appearance.js';
 import { supabase, supabaseReady } from './lib/supabase.js';
 import { readStoredSession } from './lib/guestSession.js';
 
@@ -90,9 +92,25 @@ function LaunchRedirect() {
   return null;
 }
 
+/**
+ * Applies the guest's saved colour theme at the root: the palette lands on
+ * <html data-theme> so every screen, header, tab bar, card, modal and button
+ * uses the same tokens.
+ */
+function ThemeRoot() {
+  const themeId = useAppTheme();
+
+  useEffect(() => {
+    applyAppTheme(themeId);
+  }, [themeId]);
+
+  return null;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
+      <ThemeRoot />
       <EventProvider>
         <LaunchRedirect />
         <Routes>

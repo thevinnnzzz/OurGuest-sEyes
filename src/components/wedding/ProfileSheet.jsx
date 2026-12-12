@@ -1,7 +1,41 @@
 import { useEffect, useState } from 'react';
 import Modal from '../ui/Modal.jsx';
 import Avatar from '../feed/Avatar.jsx';
+import ThemeSelector from './ThemeSelector.jsx';
+import NoteCardPreview from './NoteCardPreview.jsx';
+import { NOTE_FONTS, writeNoteFont } from '../../lib/appearance.js';
+import { useNoteFont } from '../../hooks/useAppearance.js';
 import { isPasscodeValid, signOutGuest, updateGuestPasscode } from '../../lib/guestProfile.js';
+
+/** Handwriting choices for note cards, shown next to the colour themes. */
+function NoteFontSelector() {
+  const activeFont = useNoteFont();
+
+  return (
+    <div className="grid grid-cols-3 gap-2">
+      {NOTE_FONTS.map((font) => {
+        const active = font.id === activeFont;
+        return (
+          <button
+            key={font.id}
+            type="button"
+            onClick={() => writeNoteFont(font.id)}
+            aria-pressed={active}
+            className={`flex flex-col items-center gap-1.5 rounded-2xl border p-2 transition ${
+              active ? 'border-gold bg-gold/10 shadow-card' : 'border-brown/15 bg-white/70'
+            }`}
+          >
+            <NoteCardPreview fontId={font.id} />
+            <span className="text-center text-[10px] font-semibold leading-tight text-brown-dark">
+              {font.name}
+            </span>
+            {active && <span className="text-[10px] font-bold text-gold">✓</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 /** A single-tap "show/hide" control for the passcode fields. */
 function EyeButton({ shown, onToggle }) {
@@ -175,6 +209,35 @@ export default function ProfileSheet({ open, onClose, session, coupleNames, onSi
 
         <div className="h-px bg-brown/10" />
 
+        {/* Theme color — right here in the profile, no nested menu */}
+        <div className="space-y-2.5">
+          <div>
+            <p className="oge-label">Theme color</p>
+            <p className="text-[11px] leading-snug text-brown/50">
+              Pick the palette for the whole app. Every screen changes as soon as you tap.
+            </p>
+          </div>
+          <ThemeSelector />
+          <p className="text-[11px] leading-snug text-brown/45">
+            Your theme is saved on this device and comes back the next time you visit.
+          </p>
+        </div>
+
+        <div className="h-px bg-brown/10" />
+
+        {/* Note handwriting */}
+        <div className="space-y-2.5">
+          <div>
+            <p className="oge-label">Note handwriting</p>
+            <p className="text-[11px] leading-snug text-brown/50">
+              The font used when your note cards are generated and saved.
+            </p>
+          </div>
+          <NoteFontSelector />
+        </div>
+
+        <div className="h-px bg-brown/10" />
+
         {/* Account */}
         <div className="space-y-2">
           <p className="oge-label">Account</p>
@@ -184,6 +247,7 @@ export default function ProfileSheet({ open, onClose, session, coupleNames, onSi
                 type="button"
                 onClick={() => setConfirmSignOut(true)}
                 className="oge-btn-outline w-full py-2.5 text-sm"
+                disabled={signingOut}
               >
                 Switch account / log out
               </button>
