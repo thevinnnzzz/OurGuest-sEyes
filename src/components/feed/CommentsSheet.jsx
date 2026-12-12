@@ -138,7 +138,7 @@ export default function CommentsSheet({
         <input
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
-          className="min-w-0 flex-1 bg-transparent py-1.5 text-[14px] text-ink placeholder:text-brown/40 focus:outline-none"
+          className="min-w-0 flex-1 bg-transparent py-1.5 text-[14px] text-ink focus:outline-none"
           placeholder={replyTo ? `Reply to ${replyTo.name}…` : placeholder}
           maxLength={300}
           aria-label={replyTo ? `Reply to ${replyTo.name}` : 'Add a comment'}

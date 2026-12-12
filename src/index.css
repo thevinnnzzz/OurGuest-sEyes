@@ -391,6 +391,16 @@ select,
 [data-theme] .text-brown,
 [data-theme] [class*='text-brown/'] { color: var(--text-secondary); }
 [data-theme] .text-cream { color: var(--on-accent); }
+
+/* Placeholder text. A fixed brown at low alpha is unreadable on the dark
+   cards of the Evening Reception theme, so every placeholder takes the
+   muted text token of the active palette instead. */
+html[data-theme] ::placeholder,
+html[data-theme] input::placeholder,
+html[data-theme] textarea::placeholder {
+  color: color-mix(in srgb, var(--text-secondary) 90%, transparent);
+  opacity: 1;
+}
 [data-theme] .text-rose,
 [data-theme] [class*='text-rose'] { color: var(--accent-highlight); }
 

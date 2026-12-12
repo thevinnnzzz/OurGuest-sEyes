@@ -4,6 +4,7 @@ import Modal from '../ui/Modal.jsx';
 import EmptyState from '../ui/EmptyState.jsx';
 import { filterCss } from '../../lib/constants.js';
 import { resolvedGuestName } from '../../lib/attribution.js';
+import { buildGalleryZip, saveBlob } from '../../lib/downloads.js';
 import NoteCardViewer, { NoteCardTile, useNoteCardImage } from './NoteCard.jsx';
 
 function typeLabel(item) {
@@ -201,6 +202,12 @@ export default function GuestAlbums({
   const [openGuestId, setOpenGuestId] = useState(null);
   const [viewerIndex, setViewerIndex] = useState(null);
   const [openNote, setOpenNote] = useState(null);
+  // Picking photos inside one album: the tiles turn into checkboxes and the
+  // chosen ones are packed into a single archive.
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(null);
 
   const albums = useMemo(() => {
     const grouped = new Map();
@@ -250,7 +257,58 @@ export default function GuestAlbums({
   const closeAlbum = () => {
     setViewerIndex(null);
     setOpenNote(null);
+    setSelecting(false);
+    setSelectedIds(new Set());
+    setSaveError(null);
     setOpenGuestId(null);
+  };
+
+  const openAlbum = (albumId) => {
+    setViewerIndex(null);
+    setSelecting(false);
+    setSelectedIds(new Set());
+    setSaveError(null);
+    setOpenGuestId(albumId);
+  };
+
+  const toggleSelected = (id) => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (!active) return;
+    setSelectedIds((current) =>
+      current.size === active.items.length ? new Set() : new Set(active.items.map((item) => item.id)),
+    );
+  };
+
+  const downloadSelected = async () => {
+    if (!active || saving) return;
+    const items = active.items.filter((item) => selectedIds.has(item.id));
+    if (!items.length) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const archive = await buildGalleryZip({
+        media: items,
+        notes: [],
+        filter: 'media',
+        guestNameById,
+        zipName: `${active.name || 'guest'} album.zip`,
+      });
+      saveBlob(archive.blob, archive.name);
+      setSelecting(false);
+      setSelectedIds(new Set());
+    } catch (error) {
+      setSaveError(error.message || 'The selected items could not be saved.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -260,10 +318,7 @@ export default function GuestAlbums({
           <GuestAlbumCard
             key={album.id}
             album={album}
-            onOpen={() => {
-              setViewerIndex(null);
-              setOpenGuestId(album.id);
-            }}
+            onOpen={() => openAlbum(album.id)}
           />
         ))}
       </div>
@@ -278,23 +333,68 @@ export default function GuestAlbums({
       >
         {active && (
           <>
-            <p className="-mt-3 mb-3 text-xs text-brown/55">
-              {[
-                `${active.items.length} moment${active.items.length === 1 ? '' : 's'}`,
-                active.notes.length ? `${active.notes.length} note${active.notes.length === 1 ? '' : 's'}` : null,
-              ]
-                .filter(Boolean)
-                .join(' · ')}{' '}
-              shared by this guest
-            </p>
+            <div className="-mt-3 mb-3 flex items-start justify-between gap-3">
+              <p className="pt-1 text-xs text-brown/55">
+                {[
+                  `${active.items.length} moment${active.items.length === 1 ? '' : 's'}`,
+                  active.notes.length ? `${active.notes.length} note${active.notes.length === 1 ? '' : 's'}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}{' '}
+                shared by this guest
+              </p>
+              {active.items.length > 0 && (
+                <div className="flex shrink-0 items-center gap-2">
+                  {selecting ? (
+                    <button
+                      type="button"
+                      onClick={toggleSelectAll}
+                      className="rounded-full border border-brown/20 px-3 py-1 text-[11px] font-semibold text-brown/80 transition hover:border-gold hover:text-brown"
+                    >
+                      {selectedIds.size === active.items.length ? 'Clear' : 'Select all'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setSelecting(true)}
+                      className="rounded-full border border-brown/20 px-3 py-1 text-[11px] font-semibold text-brown/80 transition hover:border-gold hover:text-brown"
+                    >
+                      Select
+                    </button>
+                  )}
+                  {selecting && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelecting(false);
+                        setSelectedIds(new Set());
+                        setSaveError(null);
+                      }}
+                      className="rounded-full px-2 py-1 text-[11px] font-semibold text-brown/50 transition hover:text-brown"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {active.items.map((item, index) => (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setViewerIndex(index)}
-                  aria-label={`View ${typeLabel(item).toLowerCase()} ${index + 1} of ${active.items.length}`}
-                  className="group relative aspect-square overflow-hidden rounded-xl border border-brown/10 bg-brown-dark/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+                  onClick={() => (selecting ? toggleSelected(item.id) : setViewerIndex(index))}
+                  aria-pressed={selecting ? selectedIds.has(item.id) : undefined}
+                  aria-label={
+                    selecting
+                      ? `${selectedIds.has(item.id) ? 'Deselect' : 'Select'} ${typeLabel(item).toLowerCase()} ${index + 1} of ${active.items.length}`
+                      : `View ${typeLabel(item).toLowerCase()} ${index + 1} of ${active.items.length}`
+                  }
+                  className={`group relative aspect-square overflow-hidden rounded-xl border bg-brown-dark/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold ${
+                    selecting && selectedIds.has(item.id)
+                      ? 'border-gold ring-2 ring-gold'
+                      : 'border-brown/10'
+                  }`}
                 >
                   {item.type === 'video' ? (
                     <>
@@ -318,6 +418,18 @@ export default function GuestAlbums({
                       className="h-full w-full object-cover transition duration-200 group-hover:scale-105"
                       style={{ filter: filterCss(item.filter_name) }}
                     />
+                  )}
+                  {selecting && (
+                    <span
+                      aria-hidden="true"
+                      className={`absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full border text-[13px] font-bold leading-none ${
+                        selectedIds.has(item.id)
+                          ? 'border-gold bg-gold text-cream'
+                          : 'border-cream/70 bg-brown-dark/50 text-transparent'
+                      }`}
+                    >
+                      ✓
+                    </span>
                   )}
                   <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-brown-dark/85 to-transparent px-1.5 pb-1 pt-5 text-left text-[9px] leading-tight text-cream/90">
                     Captured by: {active.name}
@@ -343,6 +455,28 @@ export default function GuestAlbums({
                 </button>
               )}
             </div>
+
+            {selecting && (
+              <div className="sticky bottom-0 z-10 mt-3 flex items-center justify-between gap-3 rounded-xl border border-brown/15 bg-cream px-3 py-2 shadow-card">
+                <span className="text-[11px] font-semibold text-brown/60">
+                  {selectedIds.size} of {active.items.length} selected
+                </span>
+                <button
+                  type="button"
+                  onClick={downloadSelected}
+                  disabled={selectedIds.size === 0 || saving}
+                  className="oge-btn-primary px-4 py-1.5 text-xs disabled:opacity-50"
+                >
+                  {saving
+                    ? 'Packing…'
+                    : selectedIds.size
+                      ? `Download ${selectedIds.size} item${selectedIds.size === 1 ? '' : 's'}`
+                      : 'Choose items'}
+                </button>
+              </div>
+            )}
+
+            {saveError && <p className="mt-2 text-[11px] text-rose-dark">{saveError}</p>}
           </>
         )}
       </Modal>

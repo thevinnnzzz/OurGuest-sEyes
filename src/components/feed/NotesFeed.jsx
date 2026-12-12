@@ -125,7 +125,7 @@ export default function NotesFeed({
               placeholder="Leave a note for the newlyweds…"
               maxLength={1000}
               rows={3}
-              className="min-h-[74px] flex-1 resize-y bg-transparent font-body text-[15px] leading-relaxed text-ink placeholder:text-brown/40 focus:outline-none"
+              className="min-h-[74px] flex-1 resize-y bg-transparent font-body text-[15px] leading-relaxed text-ink focus:outline-none"
             />
           </div>
           <div className="mt-2 flex items-center justify-between gap-3 border-t border-brown/10 pt-2">
