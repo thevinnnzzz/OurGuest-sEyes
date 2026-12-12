@@ -42,14 +42,20 @@ function FlashIcon({ mode, className = '' }) {
   );
 }
 
+// A cog with teeth, so it does not read as a sun / theme toggle.
 function GearIcon({ className = '' }) {
   return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.7">
-      <circle cx="12" cy="12" r="3.2" />
-      <path
-        d="M12 2.8v2.1M12 19.1v2.1M4.5 4.5l1.5 1.5M18 18l1.5 1.5M2.8 12h2.1M19.1 12h2.1M4.5 19.5 6 18M18 6l1.5-1.5"
-        strokeLinecap="round"
-      />
+    <svg
+      viewBox="0 0 24 24"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
     </svg>
   );
 }
@@ -188,12 +194,20 @@ export default function CameraCapture({
     if (videoRef.current) videoRef.current.srcObject = null;
   }, []);
 
-  // Open / flip camera
+  // Never leave the camera running if the screen is removed while open.
+  useEffect(() => () => releaseStream(), [releaseStream]);
+
+  // Open / flip camera. A flip keeps the current picture on screen until the
+  // other camera answers, so the viewfinder never goes blank.
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open) {
+      releaseStream();
+      setReady(false);
+      setFrame(null);
+      return undefined;
+    }
     let cancelled = false;
-    setReady(false);
-    setFrame(null);
+    const previous = streamRef.current;
     setError(null);
 
     const start = async () => {
@@ -232,12 +246,13 @@ export default function CameraCapture({
         videoRef.current.play?.().catch(() => {});
       }
       setReady(true);
+      // Stop the old camera only after the new picture is on screen.
+      previous?.getTracks().forEach((track) => track.stop());
     };
 
     start();
     return () => {
       cancelled = true;
-      releaseStream();
     };
   }, [open, facing, releaseStream]);
 
