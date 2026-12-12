@@ -83,7 +83,7 @@ export function saveBlob(blob, fileName) {
 }
 
 /** Individual save for one photo, video, or note card. */
-export async function saveItem({ item, kind = 'media', guestName, index = 0 } = {}) {
+export async function saveItem({ item, kind = 'media', guestName, eventName = '', index = 0 } = {}) {
   if (kind === 'note') {
     await ensureNoteCardFonts();
     const canvas = createNoteCardCanvas(
@@ -92,6 +92,7 @@ export async function saveItem({ item, kind = 'media', guestName, index = 0 } = 
         body: item.body,
         createdAt: item.created_at,
         guestName: resolvedGuestName(guestName),
+        eventName,
       },
       { scale: 2 },
     );
@@ -108,6 +109,7 @@ export async function buildGalleryZip({
   notes = [],
   filter = 'all',
   guestNameById = {},
+  eventName = '',
   zipName = 'our-guests-eyes.zip',
   onProgress = () => {},
 } = {}) {
@@ -144,7 +146,7 @@ export async function buildGalleryZip({
     const guestName = guestNameById[note.guest_id] ?? note.guests?.full_name ?? null;
     try {
       const canvas = createNoteCardCanvas(
-        { id: note.id, body: note.body, createdAt: note.created_at, guestName: resolvedGuestName(guestName) },
+        { id: note.id, body: note.body, createdAt: note.created_at, guestName: resolvedGuestName(guestName), eventName },
         { scale: 2 },
       );
       noteFolder.file(noteDownloadName(note, index, guestName), await noteCardToBlob(canvas, { format: 'png' }));

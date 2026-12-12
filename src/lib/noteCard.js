@@ -377,7 +377,7 @@ function formatNoteDate(value) {
  * Render
  * ------------------------------------------------------------------ */
 
-function drawCard(ctx, { text, guestName, createdAt }, width, height, seed) {
+function drawCard(ctx, { text, guestName, createdAt, eventName }, width, height, seed) {
   const rand = mulberry32(seed);
 
   ctx.save();
@@ -392,12 +392,20 @@ function drawCard(ctx, { text, guestName, createdAt }, width, height, seed) {
   const bodyX = 118;
   const bodyWidth = width - bodyX * 2;
 
-  // Heading: a script line + flourish.
+  // Heading: the names of the couple (or the event) in a script line, with a
+  // flourish under it. A long pair of names shrinks to fit the paper.
+  const heading = String(eventName || '').trim() || 'A note for you';
+  const headingMaxWidth = width - 240;
+  let headingSize = 62;
   ctx.fillStyle = 'rgba(107, 79, 58, 0.9)';
-  ctx.font = `400 62px ${FONT_SCRIPT}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
-  ctx.fillText('A note for you', centerX, 214);
+  ctx.font = `400 ${headingSize}px ${FONT_SCRIPT}`;
+  while (headingSize > 28 && ctx.measureText(heading).width > headingMaxWidth) {
+    headingSize -= 2;
+    ctx.font = `400 ${headingSize}px ${FONT_SCRIPT}`;
+  }
+  ctx.fillText(heading, centerX, 214);
   paintFlourish(ctx, centerX, 252, 190);
 
   // Body copy.
@@ -459,6 +467,7 @@ export function renderNoteCard(ctx, note, { scale = 1, width = NOTE_CARD_WIDTH, 
       text: String(note?.body ?? note?.text ?? ''),
       guestName: note?.guestName || note?.guests?.full_name || note?.guest_name || '',
       createdAt: note?.createdAt || note?.created_at,
+      eventName: note?.eventName || note?.event_name || '',
     },
     width,
     height,

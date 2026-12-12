@@ -12,8 +12,8 @@ function typeLabel(item) {
 }
 
 /** A guest who only wrote a note: their card becomes the album cover. */
-function NoteCover({ note }) {
-  const src = useNoteCardImage(note, 0.5);
+function NoteCover({ note, eventName = '' }) {
+  const src = useNoteCardImage(note, 0.5, eventName);
   if (!note) return null;
   if (!src) {
     return (
@@ -26,7 +26,7 @@ function NoteCover({ note }) {
 }
 
 /** One tile per guest: a cover from their latest photo (or reel) plus a count. */
-function GuestAlbumCard({ album, onOpen }) {
+function GuestAlbumCard({ album, eventName = '', onOpen }) {
   const cover = album.items.find((item) => item.type === 'photo') || album.items[0];
   const photos = album.items.filter((item) => item.type === 'photo').length;
   const reels = album.items.length - photos;
@@ -67,7 +67,7 @@ function GuestAlbumCard({ album, onOpen }) {
           />
           )
         ) : (
-          <NoteCover note={album.notes[0]} />
+          <NoteCover note={album.notes[0]} eventName={eventName} />
         )}
 
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-brown-dark/90 via-brown-dark/50 to-transparent px-3 pb-3 pt-10">
@@ -193,6 +193,7 @@ export default function GuestAlbums({
   media,
   notes = [],
   guestNameById,
+  coupleNames = '',
   likes = [],
   session,
   onUpload,
@@ -208,6 +209,10 @@ export default function GuestAlbums({
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
+
+  // The note card is headed with the couple's names, so every card drawn here
+  // must know them.
+  const eventName = String(coupleNames || '').trim();
 
   const albums = useMemo(() => {
     const grouped = new Map();
@@ -280,25 +285,34 @@ export default function GuestAlbums({
     });
   };
 
+  // A note belongs to the album like a photo does, so both carry a key here.
+  const mediaKey = (item) => `media:${item.id}`;
+  const noteKey = (note) => `note:${note.id}`;
+  const selectableCount = active ? active.items.length + active.notes.length : 0;
+  const allSelected = selectableCount > 0 && selectedIds.size === selectableCount;
+
   const toggleSelectAll = () => {
     if (!active) return;
-    setSelectedIds((current) =>
-      current.size === active.items.length ? new Set() : new Set(active.items.map((item) => item.id)),
-    );
+    setSelectedIds((current) => {
+      if (current.size === active.items.length + active.notes.length) return new Set();
+      return new Set([...active.items.map(mediaKey), ...active.notes.map(noteKey)]);
+    });
   };
 
   const downloadSelected = async () => {
     if (!active || saving) return;
-    const items = active.items.filter((item) => selectedIds.has(item.id));
-    if (!items.length) return;
+    const media = active.items.filter((item) => selectedIds.has(mediaKey(item)));
+    const notes = active.notes.filter((note) => selectedIds.has(noteKey(note)));
+    if (!media.length && !notes.length) return;
     setSaving(true);
     setSaveError(null);
     try {
       const archive = await buildGalleryZip({
-        media: items,
-        notes: [],
-        filter: 'media',
+        media,
+        notes,
+        filter: 'all',
         guestNameById,
+        eventName,
         zipName: `${active.name || 'guest'} album.zip`,
       });
       saveBlob(archive.blob, archive.name);
@@ -311,6 +325,43 @@ export default function GuestAlbums({
     }
   };
 
+  // The Select control lives where the close × used to be: a tap outside the
+  // sheet, or Escape, still closes it.
+  const headerAction = selectableCount > 0 ? (
+    <div className="flex shrink-0 items-center gap-2">
+      {selecting ? (
+        <>
+          <button
+            type="button"
+            onClick={toggleSelectAll}
+            className="rounded-full border border-brown/20 px-3 py-1 text-[11px] font-semibold text-brown/80 transition hover:border-gold hover:text-brown"
+          >
+            {allSelected ? 'Clear' : 'Select all'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelecting(false);
+              setSelectedIds(new Set());
+              setSaveError(null);
+            }}
+            className="rounded-full px-2 py-1 text-[11px] font-semibold text-brown/50 transition hover:text-brown"
+          >
+            Cancel
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setSelecting(true)}
+          className="rounded-full border border-brown/20 px-3 py-1 text-[11px] font-semibold text-brown/80 transition hover:border-gold hover:text-brown"
+        >
+          Select
+        </button>
+      )}
+    </div>
+  ) : null;
+
   return (
     <>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
@@ -318,6 +369,7 @@ export default function GuestAlbums({
           <GuestAlbumCard
             key={album.id}
             album={album}
+            eventName={eventName}
             onOpen={() => openAlbum(album.id)}
           />
         ))}
@@ -330,68 +382,33 @@ export default function GuestAlbums({
         }}
         title={active?.name}
         size="lg"
+        headerAction={headerAction}
       >
         {active && (
           <>
-            <div className="-mt-3 mb-3 flex items-start justify-between gap-3">
-              <p className="pt-1 text-xs text-brown/55">
-                {[
-                  `${active.items.length} moment${active.items.length === 1 ? '' : 's'}`,
-                  active.notes.length ? `${active.notes.length} note${active.notes.length === 1 ? '' : 's'}` : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}{' '}
-                shared by this guest
-              </p>
-              {active.items.length > 0 && (
-                <div className="flex shrink-0 items-center gap-2">
-                  {selecting ? (
-                    <button
-                      type="button"
-                      onClick={toggleSelectAll}
-                      className="rounded-full border border-brown/20 px-3 py-1 text-[11px] font-semibold text-brown/80 transition hover:border-gold hover:text-brown"
-                    >
-                      {selectedIds.size === active.items.length ? 'Clear' : 'Select all'}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setSelecting(true)}
-                      className="rounded-full border border-brown/20 px-3 py-1 text-[11px] font-semibold text-brown/80 transition hover:border-gold hover:text-brown"
-                    >
-                      Select
-                    </button>
-                  )}
-                  {selecting && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelecting(false);
-                        setSelectedIds(new Set());
-                        setSaveError(null);
-                      }}
-                      className="rounded-full px-2 py-1 text-[11px] font-semibold text-brown/50 transition hover:text-brown"
-                    >
-                      Cancel
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
+            <p className="-mt-3 mb-3 text-xs text-brown/55">
+              {[
+                `${active.items.length} moment${active.items.length === 1 ? '' : 's'}`,
+                active.notes.length ? `${active.notes.length} note${active.notes.length === 1 ? '' : 's'}` : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}{' '}
+              shared by this guest
+            </p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {active.items.map((item, index) => (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => (selecting ? toggleSelected(item.id) : setViewerIndex(index))}
-                  aria-pressed={selecting ? selectedIds.has(item.id) : undefined}
+                  onClick={() => (selecting ? toggleSelected(mediaKey(item)) : setViewerIndex(index))}
+                  aria-pressed={selecting ? selectedIds.has(mediaKey(item)) : undefined}
                   aria-label={
                     selecting
-                      ? `${selectedIds.has(item.id) ? 'Deselect' : 'Select'} ${typeLabel(item).toLowerCase()} ${index + 1} of ${active.items.length}`
+                      ? `${selectedIds.has(mediaKey(item)) ? 'Deselect' : 'Select'} ${typeLabel(item).toLowerCase()} ${index + 1} of ${active.items.length}`
                       : `View ${typeLabel(item).toLowerCase()} ${index + 1} of ${active.items.length}`
                   }
                   className={`group relative aspect-square overflow-hidden rounded-xl border bg-brown-dark/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold ${
-                    selecting && selectedIds.has(item.id)
+                    selecting && selectedIds.has(mediaKey(item))
                       ? 'border-gold ring-2 ring-gold'
                       : 'border-brown/10'
                   }`}
@@ -423,7 +440,7 @@ export default function GuestAlbums({
                     <span
                       aria-hidden="true"
                       className={`absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full border text-[13px] font-bold leading-none ${
-                        selectedIds.has(item.id)
+                        selectedIds.has(mediaKey(item))
                           ? 'border-gold bg-gold text-cream'
                           : 'border-cream/70 bg-brown-dark/50 text-transparent'
                       }`}
@@ -437,8 +454,19 @@ export default function GuestAlbums({
                 </button>
               ))}
 
-              {active.notes.map((note) => (
-                <NoteCardTile key={note.id} note={note} author={active.name} onOpen={() => setOpenNote(note)} />
+              {active.notes.map((note, noteIndex) => (
+                <NoteCardTile
+                  key={note.id}
+                  note={note}
+                  author={active.name}
+                  eventName={eventName}
+                  selectable={selecting}
+                  selected={selectedIds.has(noteKey(note))}
+                  onToggle={() => toggleSelected(noteKey(note))}
+                  index={active.items.length + noteIndex}
+                  total={selectableCount}
+                  onOpen={() => setOpenNote(note)}
+                />
               ))}
 
               {onUpload && session?.guestId === active.id && (
@@ -459,7 +487,7 @@ export default function GuestAlbums({
             {selecting && (
               <div className="sticky bottom-0 z-10 mt-3 flex items-center justify-between gap-3 rounded-xl border border-brown/15 bg-cream px-3 py-2 shadow-card">
                 <span className="text-[11px] font-semibold text-brown/60">
-                  {selectedIds.size} of {active.items.length} selected
+                  {selectedIds.size} of {selectableCount} selected
                 </span>
                 <button
                   type="button"
@@ -498,7 +526,7 @@ export default function GuestAlbums({
       )}
 
       {openNote && (
-        <NoteCardViewer note={openNote} author={active?.name} onClose={() => setOpenNote(null)} />
+        <NoteCardViewer note={openNote} author={active?.name} eventName={eventName} onClose={() => setOpenNote(null)} />
       )}
     </>
   );

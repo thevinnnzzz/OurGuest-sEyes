@@ -388,6 +388,12 @@ select,
 /* Text */
 [data-theme] .text-ink,
 [data-theme] .text-brown-dark { color: var(--text-primary); }
+/* Text at reduced strength (comment bodies, note bodies): the fixed ink hex is
+   almost black, so it must also follow the palette or it vanishes on a dark
+   card. */
+[data-theme] [class*='text-ink/'] {
+  color: color-mix(in srgb, var(--text-primary) 88%, transparent);
+}
 [data-theme] .text-brown,
 [data-theme] [class*='text-brown/'] { color: var(--text-secondary); }
 [data-theme] .text-cream { color: var(--on-accent); }
@@ -446,3 +452,23 @@ html[data-theme] textarea::placeholder {
 [data-theme] [class*='border-rose/'] { border-color: var(--border-subtle); }
 [data-theme] [class*='ring-gold'] { --tw-ring-color: var(--accent-primary); }
 [data-theme] [class*='focus:ring-gold']:focus { --tw-ring-color: var(--accent-primary); }
+
+/* ============================================================
+   Phone text size.
+   On a phone every small and body size grows by about one pixel,
+   so captions and buttons read better without changing the layout
+   boxes. Headings (lg and up) keep their size.
+   ============================================================ */
+@media (max-width: 640px) {
+  [class*='text-[9px]'] { font-size: 10px; }
+  [class*='text-[10px]'] { font-size: 11px; }
+  [class*='text-[11px]'] { font-size: 12px; }
+  [class*='text-[12px]'] { font-size: 13px; }
+  [class*='text-[13px]'] { font-size: 14px; }
+  [class*='text-[14px]'] { font-size: 15px; }
+  [class*='text-[15px]'] { font-size: 16px; }
+  [class*='text-[17px]'] { font-size: 18px; }
+  .text-xs { font-size: 0.8125rem; }
+  .text-sm { font-size: 0.9375rem; }
+  .text-base { font-size: 1.0625rem; }
+}

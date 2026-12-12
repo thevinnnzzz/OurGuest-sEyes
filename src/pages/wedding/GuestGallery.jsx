@@ -158,6 +158,7 @@ export default function GuestGallery() {
         notes: book.messages,
         filter,
         guestNameById,
+        eventName: names,
         zipName: `${slug}-through-our-guests-eyes.zip`,
         onProgress: setSaveProgress,
       });
@@ -307,6 +308,7 @@ export default function GuestGallery() {
                 media={media}
                 notes={book.messages}
                 guestNameById={guestNameById}
+                coupleNames={names}
                 likes={interactions.likes}
                 session={session}
                 onUpload={isLive ? () => setUploadOpen(true) : undefined}

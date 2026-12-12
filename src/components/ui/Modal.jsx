@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 
-export default function Modal({ open, onClose, title, children, size = 'md', footer = null }) {
+export default function Modal({ open, onClose, title, children, size = 'md', footer = null, headerAction = null }) {
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e) => e.key === 'Escape' && onClose?.();
@@ -19,15 +19,17 @@ export default function Modal({ open, onClose, title, children, size = 'md', foo
 
   const header = (
     <div className="flex items-start justify-between gap-4">
-      <h2 className="font-display text-xl font-semibold text-brown">{title}</h2>
-      <button
-        type="button"
-        onClick={onClose}
-        className="rounded-full border border-brown/20 px-3 py-1 text-lg leading-none text-brown/70 hover:bg-beige"
-        aria-label="Close dialog"
-      >
-        ×
-      </button>
+      <h2 className="min-w-0 truncate font-display text-xl font-semibold text-brown">{title}</h2>
+      {headerAction ?? (
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-full border border-brown/20 px-3 py-1 text-lg leading-none text-brown/70 hover:bg-beige"
+          aria-label="Close dialog"
+        >
+          ×
+        </button>
+      )}
     </div>
   );
 

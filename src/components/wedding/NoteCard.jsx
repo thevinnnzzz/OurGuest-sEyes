@@ -12,12 +12,13 @@ import {
 
 const imageCache = new Map();
 
-function cacheKey(note, scale) {
+function cacheKey(note, scale, eventName) {
+  const base = `${note.id || 'note'}:${note.body?.length || 0}:${note.guests?.full_name || ''}:${scale}:${eventName || ''}`;
   try {
     const fontId = window.__ogeNoteFontId || 'none';
-    return `${note.id || 'note'}:${note.body?.length || 0}:${note.guests?.full_name || ''}:${scale}:${fontId}`;
+    return `${base}:${fontId}`;
   } catch {
-    return `${note.id || 'note'}:${note.body?.length || 0}:${note.guests?.full_name || ''}:${scale}`;
+    return base;
   }
 }
 
@@ -25,8 +26,8 @@ function cacheKey(note, scale) {
  * Renders a note to a PNG data URL once per note/scale and memoises it, so a
  * grid of tiles pays for a small preview while the viewer pays for a large one.
  */
-export function useNoteCardImage(note, scale = 2) {
-  const key = note ? cacheKey(note, scale) : null;
+export function useNoteCardImage(note, scale = 2, eventName = '') {
+  const key = note ? cacheKey(note, scale, eventName) : null;
   const [src, setSrc] = useState(() => (key ? imageCache.get(key) || null : null));
 
   useEffect(() => {
@@ -47,6 +48,7 @@ export function useNoteCardImage(note, scale = 2) {
             body: note.body,
             createdAt: note.created_at,
             guestName: note.guests?.full_name,
+            eventName,
           },
           { scale },
         );
@@ -60,22 +62,39 @@ export function useNoteCardImage(note, scale = 2) {
     return () => {
       cancelled = true;
     };
-  }, [key, note, scale]);
+  }, [key, note, scale, eventName]);
 
   return src;
 }
 
 /** Square gallery tile: the whole card, fitted, with a paper backing. */
-export function NoteCardTile({ note, onOpen, author }) {
-  const src = useNoteCardImage(note, 0.5);
+export function NoteCardTile({
+  note,
+  onOpen,
+  author,
+  eventName = '',
+  selectable = false,
+  selected = false,
+  onToggle,
+  index = 0,
+  total = 1,
+}) {
+  const src = useNoteCardImage(note, 0.5, eventName);
   const name = resolvedGuestName(author ?? note.guests?.full_name);
 
   return (
     <button
       type="button"
-      onClick={onOpen}
-      aria-label={`Open the note from ${name}`}
-      className="group relative aspect-square overflow-hidden rounded-xl border border-brown/10 bg-beige p-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+      onClick={selectable ? onToggle : onOpen}
+      aria-pressed={selectable ? selected : undefined}
+      aria-label={
+        selectable
+          ? `${selected ? 'Deselect' : 'Select'} note ${index + 1} of ${total}`
+          : `Open the note from ${name}`
+      }
+      className={`group relative aspect-square overflow-hidden rounded-xl border bg-beige p-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold ${
+        selected ? 'border-gold ring-2 ring-gold' : 'border-brown/10'
+      }`}
     >
       {src ? (
         <img
@@ -92,6 +111,16 @@ export function NoteCardTile({ note, onOpen, author }) {
       <span className="absolute left-1.5 top-1.5 rounded-full bg-brown-dark/70 px-2 py-0.5 text-[9px] uppercase tracking-[0.12em] text-cream backdrop-blur">
         Note
       </span>
+      {selectable && (
+        <span
+          aria-hidden="true"
+          className={`absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full border text-[13px] font-bold leading-none ${
+            selected ? 'border-gold bg-gold text-cream' : 'border-cream/70 bg-brown-dark/50 text-transparent'
+          }`}
+        >
+          ✓
+        </span>
+      )}
       <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-brown-dark/85 to-transparent px-1.5 pb-1 pt-5 text-[9px] leading-tight text-cream/90">
         Written by: {name}
       </span>
@@ -100,8 +129,8 @@ export function NoteCardTile({ note, onOpen, author }) {
 }
 
 /** Full-size card with PNG / JPG export. */
-export default function NoteCardViewer({ note, author, onClose }) {
-  const src = useNoteCardImage(note, 1);
+export default function NoteCardViewer({ note, author, eventName = '', onClose }) {
+  const src = useNoteCardImage(note, 1, eventName);
   const [busy, setBusy] = useState(null);
   const name = resolvedGuestName(author ?? note?.guests?.full_name);
 
@@ -114,6 +143,7 @@ export default function NoteCardViewer({ note, author, onClose }) {
           body: note.body,
           createdAt: note.created_at,
           guestName: note.guests?.full_name || author,
+          eventName,
         },
         { format, scale: 2 },
       );
