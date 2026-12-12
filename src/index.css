@@ -373,6 +373,18 @@ select,
 [data-theme] [class*='bg-white/'] { background-color: var(--bg-card); }
 [data-theme] .bg-sand { background-color: var(--border-subtle); }
 
+/* Translucent surfaces: the sticky header and the bottom tab bar use
+   bg-cream/95 and bg-cream/90, so they need the same token with alpha. */
+[data-theme] [class*='bg-cream/'] {
+  background-color: color-mix(in srgb, var(--bg-primary) 94%, transparent);
+}
+[data-theme] [class*='bg-beige/'] {
+  background-color: color-mix(in srgb, var(--bg-card) 88%, transparent);
+}
+[data-theme] [class*='bg-sand/'] {
+  background-color: color-mix(in srgb, var(--border-subtle) 70%, transparent);
+}
+
 /* Text */
 [data-theme] .text-ink,
 [data-theme] .text-brown-dark { color: var(--text-primary); }
@@ -381,6 +393,18 @@ select,
 [data-theme] .text-cream { color: var(--on-accent); }
 [data-theme] .text-rose,
 [data-theme] [class*='text-rose'] { color: var(--accent-highlight); }
+
+/* Thin rules between rows in admin lists. */
+[data-theme] [class*='divide-brown'] > * + * {
+  border-color: var(--border-subtle);
+}
+
+/* Clear glass buttons that sit on top of a live camera picture: these stay
+   translucent white in every palette, so the controls read over the video. */
+[data-theme] [class*='bg-white/10'],
+[data-theme] [class*='bg-white/20'] {
+  background-color: rgba(255, 255, 255, 0.18);
+}
 
 /* Lines */
 [data-theme] [class*='border-brown'],

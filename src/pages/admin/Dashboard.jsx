@@ -10,6 +10,7 @@ import Spinner from '../../components/ui/Spinner.jsx';
 import Avatar from '../../components/feed/Avatar.jsx';
 import { LogoutIcon, PlusIcon } from '../../components/feed/icons.jsx';
 import Modal from '../../components/ui/Modal.jsx';
+import ThemeSelector from '../../components/wedding/ThemeSelector.jsx';
 import { deleteEvent } from '../../lib/adminEvents.js';
 
 const appUrl = import.meta.env.VITE_APP_URL || window.location.origin;
@@ -31,6 +32,7 @@ export default function Dashboard() {
   const [deletingEvent, setDeletingEvent] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [themeOpen, setThemeOpen] = useState(false);
   const menuRef = useRef(null);
 
   useEffect(() => {
@@ -167,6 +169,23 @@ export default function Dashboard() {
           <div className="flex items-center gap-2">
             <button
               type="button"
+              onClick={() => setThemeOpen(true)}
+              aria-label="Dashboard theme"
+              title="Dashboard theme"
+              className="flex items-center gap-1.5 rounded-full border border-brown/15 bg-white px-2.5 py-2 transition hover:border-gold"
+            >
+              <span className="flex items-center gap-1">
+                <span className="h-3 w-3 rounded-full border border-brown/20 bg-cream" />
+                <span className="h-3 w-3 rounded-full border border-brown/20 bg-beige" />
+                <span className="h-3 w-3 rounded-full border border-gold bg-gold" />
+              </span>
+              <span className="hidden text-[11px] font-semibold uppercase tracking-[0.12em] text-brown sm:inline">
+                Theme
+              </span>
+            </button>
+
+            <button
+              type="button"
               className="oge-btn-primary flex items-center gap-1.5 px-3 py-2 text-xs sm:px-4"
               onClick={() => { setEditing(null); setFormOpen(true); }}
             >
@@ -268,6 +287,16 @@ export default function Dashboard() {
           onMediaDeleted={load}
         />
       )}
+
+      <Modal open={themeOpen} onClose={() => setThemeOpen(false)} title="Dashboard theme">
+        <div className="space-y-3 pb-1">
+          <p className="text-[11px] leading-snug text-brown/50">
+            Pick the palette for the whole app. Every screen changes as soon as you tap, and the choice
+            is saved on this device.
+          </p>
+          <ThemeSelector />
+        </div>
+      </Modal>
 
       <WeddingForm
         open={formOpen}
