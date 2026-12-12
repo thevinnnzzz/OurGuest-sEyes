@@ -242,7 +242,22 @@ export default function UploadModal({ open, onClose, wedding, remaining, session
   const previewItem = previewIndex === null ? null : files[previewIndex] || null;
 
   return (
-    <Modal open={open} onClose={busy ? undefined : onClose} title="Share your view" size="lg">
+    <Modal
+      open={open}
+      onClose={busy ? undefined : onClose}
+      title="Share your view"
+      size="lg"
+      headerAction={
+        <button
+          type="button"
+          onClick={submit}
+          disabled={busy || checking || files.length === 0 || !cloudinaryReady}
+          className="oge-btn-primary shrink-0 px-4 py-1.5 text-xs disabled:opacity-40"
+        >
+          {busy ? 'Posting…' : checking ? 'Checking…' : 'Post'}
+        </button>
+      }
+    >
       {!cloudinaryReady && (
         <div className="mb-4 rounded-xl border border-rose/40 bg-rose/10 p-3 text-sm text-rose-dark">
           Uploads are not configured yet (missing Cloudinary keys in .env).
@@ -390,20 +405,6 @@ export default function UploadModal({ open, onClose, wedding, remaining, session
           )}
           {progress.label && <p className="text-center text-xs text-brown/60">{progress.label}</p>}
           {error && <p className="rounded-xl bg-rose/10 p-3 text-center text-sm text-rose-dark">{error}</p>}
-
-          <div className="flex justify-end gap-3">
-            <button type="button" className="oge-btn-outline" onClick={onClose} disabled={busy}>
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="oge-btn-primary"
-              onClick={submit}
-              disabled={busy || checking || files.length === 0 || !cloudinaryReady}
-            >
-              {busy ? 'Uploading…' : checking ? 'Checking length…' : `Share ${files.length || ''}`}
-            </button>
-          </div>
         </div>
       )}
       {previewItem &&

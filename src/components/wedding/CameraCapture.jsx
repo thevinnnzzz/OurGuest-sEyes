@@ -176,6 +176,15 @@ export default function CameraCapture({
   const [showGrid, setShowGrid] = useState(false);
   const [mirrorSelfie, setMirrorSelfie] = useState(true);
   const [pulse, setPulse] = useState(false);
+  // The little card that flies from the middle of the screen to the album
+  // button, and the bounce the album gives when the card lands.
+  const [flying, setFlying] = useState(null);
+  const [landed, setLanded] = useState(false);
+  const flyingRef = useRef(null);
+  const albumButtonRef = useRef(null);
+  // `finish` gets a new identity on each parent render; the flight effect must
+  // not restart (and cancel itself) for that, so it calls through this ref.
+  const finishRef = useRef(null);
 
   const mirrored = streamFacing === 'user' && mirrorSelfie;
   const activeFilter = PHOTO_FILTERS.find((option) => option.id === filter) || PHOTO_FILTERS[0];
@@ -279,6 +288,8 @@ export default function CameraCapture({
     shotsRef.current.forEach((shot) => URL.revokeObjectURL(shot.url));
     shotsRef.current = [];
     setShots([]);
+    setFlying(null);
+    setLanded(false);
     setSettingsOpen(false);
   }, [open]);
 
@@ -328,6 +339,7 @@ export default function CameraCapture({
     const shot = { file, type, duration, filter: filterId, url };
     shotsRef.current = [...shotsRef.current, shot];
     setShots(shotsRef.current);
+    return shot;
   }, []);
 
   const photoSlots = remainingPhotos - shots.filter((s) => s.type === 'photo').length;
@@ -351,6 +363,72 @@ export default function CameraCapture({
     });
     onClose?.();
   }, [filter, onCapture, onClose, stopRecording]);
+  finishRef.current = finish;
+
+  /**
+   * Sends a miniature of the new shot to the album button, then closes the
+   * camera. The photo slides down in an arc, shrinking and rounding its
+   * corners; the album button bounces when the card lands.
+   */
+  const sendOff = useCallback(
+    (url, type) => {
+      if (!url) {
+        finish();
+        return;
+      }
+      setLanded(false);
+      setFlying({ url, type, filter });
+    },
+    [filter, finish],
+  );
+
+  useEffect(() => {
+    if (!flying) return undefined;
+    const card = flyingRef.current;
+    const target = albumButtonRef.current;
+    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    if (!card || !target || calm) {
+      finishRef.current?.();
+      return undefined;
+    }
+
+    const from = card.getBoundingClientRect();
+    const to = target.getBoundingClientRect();
+    const dx = to.left + to.width / 2 - (from.left + from.width / 2);
+    const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+    // The higher the travel, the higher the arc.
+    const lift = Math.min(170, Math.abs(dx) * 0.3 + 70);
+
+    const animation = card.animate(
+      [
+        { transform: 'translate(0, 0) scale(1)', borderRadius: '16px', opacity: 1, offset: 0 },
+        {
+          transform: `translate(${dx * 0.45}px, ${dy * 0.3 - lift}px) scale(0.62)`,
+          borderRadius: '12px',
+          opacity: 1,
+          offset: 0.5,
+        },
+        { transform: `translate(${dx}px, ${dy}px) scale(0.16)`, borderRadius: '6px', opacity: 0.85, offset: 1 },
+      ],
+      { duration: 620, easing: 'cubic-bezier(.42,0,.45,1)', fill: 'forwards' },
+    );
+
+    let landTimer;
+    animation.finished
+      .then(() => {
+        setLanded(true);
+        landTimer = setTimeout(() => {
+          setFlying(null);
+          finishRef.current?.();
+        }, 300);
+      })
+      .catch(() => {});
+
+    return () => {
+      clearTimeout(landTimer);
+      animation.cancel();
+    };
+  }, [flying]);
 
   const flashPulse = () => {
     setPulse(true);
@@ -360,7 +438,7 @@ export default function CameraCapture({
 
   const takePhoto = useCallback(() => {
     const video = videoRef.current;
-    if (!video || !ready) return;
+    if (!video || !ready || flying) return;
     if (photoSlots <= 0) {
       setError('You have used up your photo allowance for this wedding.');
       return;
@@ -384,16 +462,16 @@ export default function CameraCapture({
           setError('That frame could not be captured. Try again.');
           return;
         }
-        addShot(new File([blob], `snap-${stamp()}.jpg`, { type: 'image/jpeg' }), 'photo', null, filter);
-        finish();
+        const shot = addShot(new File([blob], `snap-${stamp()}.jpg`, { type: 'image/jpeg' }), 'photo', null, filter);
+        sendOff(shot.url, 'photo');
       },
       'image/jpeg',
       0.92,
     );
-  }, [addShot, filter, finish, mirrored, photoSlots, ready]);
+  }, [addShot, filter, flying, mirrored, photoSlots, ready, sendOff]);
 
   const startRecording = useCallback(() => {
-    if (!streamRef.current || recorderRef.current?.state === 'recording') return;
+    if (!streamRef.current || recorderRef.current?.state === 'recording' || flying) return;
     if (videoSlots <= 0) {
       setError('You have used up your video allowance for this wedding.');
       return;
@@ -425,13 +503,14 @@ export default function CameraCapture({
       }
       const type = mimeType.split(';')[0];
       const ext = type.includes('mp4') ? 'mp4' : 'webm';
-      addShot(
+      flashPulse();
+      const shot = addShot(
         new File([new Blob(chunks, { type })], `clip-${stamp()}.${ext}`, { type }),
         'video',
         duration,
         filterAtStart,
       );
-      finish();
+      sendOff(shot.url, 'video');
     };
 
     setRecording(true);
@@ -441,7 +520,7 @@ export default function CameraCapture({
       setElapsed(ms);
       if (ms >= MAX_VIDEO_SECONDS * 1000) stopRecording();
     }, 100);
-  }, [addShot, filter, finish, stopRecording, videoSlots]);
+  }, [addShot, filter, flashPulse, flying, sendOff, stopRecording, videoSlots]);
 
   const onShutterDown = (event) => {
     if (!ready || recording) return;
@@ -511,6 +590,9 @@ export default function CameraCapture({
   const canFinish = shots.length > 0;
   const remainingSeconds = Math.max(0, MAX_VIDEO_SECONDS - elapsed / 1000);
   const latestShot = shots[shots.length - 1];
+  // While the new card is in the air the album still shows the shot before it,
+  // so the thumbnail changes only when the card lands.
+  const albumShot = flying ? shots[shots.length - 2] : latestShot;
 
   return createPortal(
     <div
@@ -528,8 +610,8 @@ export default function CameraCapture({
         className="absolute inset-0 h-full w-full object-cover"
         style={{
           filter: filterCss(filter),
-          transform: mirrored ? 'scaleX(-1)' : undefined,
-          transition: 'filter 220ms ease',
+          transform: `${mirrored ? 'scaleX(-1) ' : ''}scale(${pulse ? 1.02 : 1})`,
+          transition: 'filter 220ms ease, transform 180ms ease',
         }}
       />
 
@@ -548,7 +630,34 @@ export default function CameraCapture({
         </p>
       )}
 
-      {pulse && <div className="pointer-events-none absolute inset-0 z-30 bg-white/70" aria-hidden />}
+      {pulse && <div className="pointer-events-none absolute inset-0 z-30 bg-white/60" aria-hidden />}
+
+      {/* The captured shot flies from the middle of the screen to the album. */}
+      {flying && (
+        <div
+          ref={flyingRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute left-1/2 top-1/2 z-40 h-24 w-24 overflow-hidden rounded-2xl border border-white/60 bg-black shadow-[0_12px_30px_rgba(0,0,0,0.45)]"
+          style={{ marginLeft: -48, marginTop: -48, willChange: 'transform' }}
+        >
+          {flying.type === 'photo' ? (
+            <img
+              src={flying.url}
+              alt=""
+              className="h-full w-full object-cover"
+              style={{ filter: filterCss(flying.filter) }}
+            />
+          ) : (
+            <video
+              src={flying.url}
+              muted
+              playsInline
+              autoPlay
+              className="h-full w-full object-cover"
+            />
+          )}
+        </div>
+      )}
 
       {error && (
         <div className="absolute inset-x-6 top-1/2 z-40 -translate-y-1/2 rounded-2xl bg-white/95 p-4 text-center text-sm text-brown">
@@ -681,20 +790,23 @@ export default function CameraCapture({
 
         <div className="mt-1 flex items-center justify-between gap-3 px-4">
           <button
+            ref={albumButtonRef}
             type="button"
             onClick={useDevice}
             aria-label="Add a photo or video from your device"
-            className="h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-white/40 bg-white/10 transition active:scale-95"
+            className={`h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-white/40 bg-white/10 transition active:scale-95 ${
+              landed ? 'oge-album-land' : ''
+            }`}
           >
-            {latestShot?.type === 'photo' ? (
+            {albumShot?.type === 'photo' ? (
               <img
-                src={latestShot.url}
+                src={albumShot.url}
                 alt=""
                 className="h-full w-full object-cover"
-                style={{ filter: filterCss(latestShot.filter) }}
+                style={{ filter: filterCss(albumShot.filter) }}
               />
-            ) : latestShot?.type === 'video' ? (
-              <video src={latestShot.url} muted playsInline className="h-full w-full object-cover" />
+            ) : albumShot?.type === 'video' ? (
+              <video src={albumShot.url} muted playsInline className="h-full w-full object-cover" />
             ) : (
               <span className="flex h-full w-full items-center justify-center text-white/85">
                 <DeviceIcon className="h-6 w-6" />
