@@ -273,6 +273,9 @@ export default function CameraCapture({
   // Clear pending shots when the camera closes
   useEffect(() => {
     if (open) return;
+    // The flash timer is cancelled on close, so clear the white flash layer here.
+    clearTimeout(pulseTimerRef.current);
+    setPulse(false);
     shotsRef.current.forEach((shot) => URL.revokeObjectURL(shot.url));
     shotsRef.current = [];
     setShots([]);
