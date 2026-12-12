@@ -491,6 +491,7 @@ export default function UploadModal({ open, onClose, wedding, remaining, session
         open={cameraOpen}
         onClose={() => setCameraOpen(false)}
         initialFilter={lastCameraFilter}
+        onPickFromDevice={() => inputRef.current?.click()}
         remainingPhotos={remainingPhotos - files.filter((item) => item.type === 'photo').length}
         remainingVideos={remainingVideos - files.filter((item) => item.type === 'video').length}
         onCapture={({ shots: captured, filter: chosenFilter }) => {

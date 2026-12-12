@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PHOTO_FILTERS, filterCss } from '../../lib/constants.js';
 import { MAX_VIDEO_SECONDS } from '../../lib/cloudinary.js';
+import FilterCarousel from './camera/FilterCarousel.jsx';
 
 const HOLD_MS = 320;
 const MIN_RECORD_MS = 900;
@@ -13,6 +14,76 @@ const MIME_CANDIDATES = [
   'video/webm;codecs=vp8,opus',
   'video/webm',
 ];
+
+const FLASH_ORDER = ['off', 'on', 'auto'];
+
+/* ---------------------------------------------------------------- icons --- */
+
+function CloseIcon({ className = '' }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+      <path d="M6 6l12 12M18 6L6 18" />
+    </svg>
+  );
+}
+
+function FlashIcon({ mode, className = '' }) {
+  const bolt = 'M13 2 4.5 13.5H10L9 22l8.5-11.5H12L13 2z';
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill={mode === 'on' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+      <path d={bolt} />
+      {mode === 'off' && <path d="M3 3l18 18" strokeLinecap="round" />}
+      {mode === 'auto' && (
+        <text x="15.5" y="9" fontSize="7" fill="currentColor" stroke="none" fontWeight="700">
+          A
+        </text>
+      )}
+    </svg>
+  );
+}
+
+function GearIcon({ className = '' }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.7">
+      <circle cx="12" cy="12" r="3.2" />
+      <path
+        d="M12 2.8v2.1M12 19.1v2.1M4.5 4.5l1.5 1.5M18 18l1.5 1.5M2.8 12h2.1M19.1 12h2.1M4.5 19.5 6 18M18 6l1.5-1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function FlipIcon({ className = '' }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 9a8 8 0 0 1 13.5-3.5L20 8" />
+      <path d="M20 4.5V8h-3.5" />
+      <path d="M20 15a8 8 0 0 1-13.5 3.5L4 16" />
+      <path d="M4 19.5V16h3.5" />
+    </svg>
+  );
+}
+
+function DeviceIcon({ className = '' }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="5" width="18" height="14" rx="2.5" />
+      <circle cx="8.5" cy="10" r="1.6" />
+      <path d="m4 17 4.5-4.5 3.5 3.5 3-2.5L20 17" />
+    </svg>
+  );
+}
+
+function CheckIcon({ className = '' }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="m5 12.5 4.5 4.5L19 7" />
+    </svg>
+  );
+}
+
+/* --------------------------------------------------------------- helpers --- */
 
 /**
  * Starts a MediaRecorder on the first container/codec the browser accepts for
@@ -55,14 +126,17 @@ function secondsLabel(ms) {
 }
 
 /**
- * In-app camera: tap the shutter for a photo, hold it for a video (up to
- * MAX_VIDEO_SECONDS). Filters are the same presets used on uploads, shown
- * live and stored as `filter_name` — they are never baked into the pixels.
+ * Full-bleed story-style camera. The circular rail under the viewfinder shows
+ * every filter on a live still of the scene; the circle in the middle grows
+ * into the shutter ring. Tap it for a photo, hold it for a video (up to
+ * MAX_VIDEO_SECONDS). Filters are stored as `filter_name` — they are never
+ * baked into the pixels.
  */
 export default function CameraCapture({
   open,
   onClose,
   onCapture,
+  onPickFromDevice,
   remainingPhotos = 0,
   remainingVideos = 0,
   initialFilter = 'none',
@@ -75,6 +149,9 @@ export default function CameraCapture({
   const tickRef = useRef(null);
   const startedAtRef = useRef(0);
   const shotsRef = useRef([]);
+  const flashRef = useRef('off');
+  const torchReadyRef = useRef(false);
+  const pulseTimerRef = useRef(null);
 
   const [facing, setFacing] = useState('environment');
   const [filter, setFilter] = useState(initialFilter);
@@ -83,6 +160,19 @@ export default function CameraCapture({
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [shots, setShots] = useState([]);
+  const [frame, setFrame] = useState(null);
+  const [flash, setFlash] = useState('off');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [showGrid, setShowGrid] = useState(false);
+  const [mirrorSelfie, setMirrorSelfie] = useState(true);
+  const [pulse, setPulse] = useState(false);
+
+  const mirrored = facing === 'user' && mirrorSelfie;
+  const activeFilter = PHOTO_FILTERS.find((option) => option.id === filter) || PHOTO_FILTERS[0];
+
+  useEffect(() => {
+    flashRef.current = flash;
+  }, [flash]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -94,6 +184,7 @@ export default function CameraCapture({
     if (!stream) return;
     stream.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
+    torchReadyRef.current = false;
     if (videoRef.current) videoRef.current.srcObject = null;
   }, []);
 
@@ -102,6 +193,7 @@ export default function CameraCapture({
     if (!open) return undefined;
     let cancelled = false;
     setReady(false);
+    setFrame(null);
     setError(null);
 
     const start = async () => {
@@ -133,6 +225,8 @@ export default function CameraCapture({
         return;
       }
       streamRef.current = stream;
+      const track = stream.getVideoTracks()[0];
+      torchReadyRef.current = Boolean(track?.getCapabilities?.().torch);
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         videoRef.current.play?.().catch(() => {});
@@ -147,13 +241,63 @@ export default function CameraCapture({
     };
   }, [open, facing, releaseStream]);
 
+  // Torch for the On setting, where the device supports it.
+  useEffect(() => {
+    if (!open) return;
+    const track = streamRef.current?.getVideoTracks?.()[0];
+    if (!track || !torchReadyRef.current) return;
+    track.applyConstraints({ advanced: [{ torch: flash === 'on' }] }).catch(() => {});
+  }, [flash, open, facing, ready]);
+
   // Clear pending shots when the camera closes
   useEffect(() => {
     if (open) return;
     shotsRef.current.forEach((shot) => URL.revokeObjectURL(shot.url));
     shotsRef.current = [];
     setShots([]);
+    setSettingsOpen(false);
   }, [open]);
+
+  /**
+   * Keeps one small still of the scene for the filter circles and watches the
+   * light level, so Flash “Auto” turns the torch on only in a dark room.
+   */
+  useEffect(() => {
+    if (!open || !ready) return undefined;
+    const canvas = document.createElement('canvas');
+    const size = 144;
+    canvas.width = size;
+    canvas.height = size;
+    let cancelled = false;
+
+    const sample = () => {
+      const video = videoRef.current;
+      if (cancelled || !video || !video.videoWidth) return;
+      const ctx = canvas.getContext('2d');
+      const width = video.videoWidth;
+      const height = video.videoHeight;
+      const side = Math.min(width, height);
+      ctx.drawImage(video, (width - side) / 2, (height - side) / 2, side, side, 0, 0, size, size);
+      setFrame(canvas.toDataURL('image/jpeg', 0.55));
+
+      if (flashRef.current === 'auto' && torchReadyRef.current) {
+        const { data } = ctx.getImageData(0, 0, size, size);
+        let total = 0;
+        for (let i = 0; i < data.length; i += 4 * 16) total += data[i] + data[i + 1] + data[i + 2];
+        const brightness = total / (data.length / 16) / 3;
+        const track = streamRef.current?.getVideoTracks?.()[0];
+        track?.applyConstraints({ advanced: [{ torch: brightness < 70 }] }).catch(() => {});
+      }
+    };
+
+    const first = setTimeout(sample, 300);
+    const timer = setInterval(sample, 1400);
+    return () => {
+      cancelled = true;
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, [open, ready, facing]);
 
   const addShot = useCallback((file, type, duration = null, filterId = 'none') => {
     const url = URL.createObjectURL(file);
@@ -165,6 +309,12 @@ export default function CameraCapture({
   const photoSlots = remainingPhotos - shots.filter((s) => s.type === 'photo').length;
   const videoSlots = remainingVideos - shots.filter((s) => s.type === 'video').length;
 
+  const flashPulse = () => {
+    setPulse(true);
+    clearTimeout(pulseTimerRef.current);
+    pulseTimerRef.current = setTimeout(() => setPulse(false), 170);
+  };
+
   const takePhoto = useCallback(() => {
     const video = videoRef.current;
     if (!video || !ready) return;
@@ -173,13 +323,14 @@ export default function CameraCapture({
       return;
     }
     setError(null);
+    flashPulse();
     const width = video.videoWidth || 1080;
     const height = video.videoHeight || 1920;
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
-    if (facing === 'user') {
+    if (mirrored) {
       ctx.translate(width, 0);
       ctx.scale(-1, 1);
     }
@@ -195,7 +346,7 @@ export default function CameraCapture({
       'image/jpeg',
       0.92,
     );
-  }, [addShot, facing, filter, photoSlots, ready]);
+  }, [addShot, filter, mirrored, photoSlots, ready]);
 
   const stopRecording = useCallback(() => {
     const recorder = recorderRef.current;
@@ -279,7 +430,10 @@ export default function CameraCapture({
 
   const finish = () => {
     stopRecording();
-    onCapture?.({ shots: shotsRef.current.map(({ file, filter: shotFilter }) => ({ file, filter: shotFilter })), filter });
+    onCapture?.({
+      shots: shotsRef.current.map(({ file, filter: shotFilter }) => ({ file, filter: shotFilter })),
+      filter,
+    });
     onClose?.();
   };
 
@@ -288,14 +442,28 @@ export default function CameraCapture({
     onClose?.();
   };
 
+  const useDevice = () => {
+    stopRecording();
+    onClose?.();
+    onPickFromDevice?.();
+  };
+
   useEffect(() => {
     if (!open) return undefined;
-    const onKey = (event) => event.key === 'Escape' && close();
+    const onKey = (event) => {
+      if (event.key === 'Escape') close();
+      if (event.key === ' ' && event.target === document.body) {
+        event.preventDefault();
+        takePhoto();
+      }
+    };
     document.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
     return () => {
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = '';
+      clearTimeout(pulseTimerRef.current);
+      clearTimeout(holdTimerRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -304,129 +472,219 @@ export default function CameraCapture({
 
   const canFinish = shots.length > 0;
   const remainingSeconds = Math.max(0, MAX_VIDEO_SECONDS - elapsed / 1000);
+  const latestShot = shots[shots.length - 1];
 
   return createPortal(
-    <div className="fixed inset-0 z-[60] flex flex-col bg-brown-dark text-cream" role="dialog" aria-modal="true">
-      <div className="flex items-center justify-between px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
-        <button type="button" onClick={close} aria-label="Close camera" className="rounded-full bg-white/10 px-3 py-1.5 text-lg leading-none">
-          ×
-        </button>
-        <p className="font-display text-sm tracking-wide text-cream/80">
-          {recording ? `${secondsLabel(elapsed)} · ${Math.ceil(remainingSeconds)}s left` : 'Our Guests’ Eyes'}
-        </p>
-        <button
-          type="button"
-          onClick={() => setFacing((f) => (f === 'environment' ? 'user' : 'environment'))}
-          aria-label="Switch camera"
-          className="rounded-full bg-white/10 px-3 py-1.5 text-sm"
-        >
-          ⟲
-        </button>
-      </div>
+    <div
+      className="fixed inset-0 z-[60] flex h-[100dvh] w-screen flex-col overflow-hidden bg-black text-white"
+      role="dialog"
+      aria-modal="true"
+      aria-label="QuickSnap camera"
+    >
+      {/* full-bleed viewfinder */}
+      <video
+        ref={videoRef}
+        playsInline
+        autoPlay
+        muted
+        className="absolute inset-0 h-full w-full object-cover"
+        style={{
+          filter: filterCss(filter),
+          transform: mirrored ? 'scaleX(-1)' : undefined,
+          transition: 'filter 220ms ease',
+        }}
+      />
 
-      <div className="relative flex-1 overflow-hidden bg-black">
-        <video
-          ref={videoRef}
-          playsInline
-          autoPlay
-          muted
-          className="h-full w-full object-cover"
-          style={{
-            filter: filterCss(filter),
-            transform: facing === 'user' ? 'scaleX(-1)' : undefined,
-          }}
-        />
-
-        {!ready && !error && (
-          <p className="absolute inset-x-0 top-1/2 -translate-y-1/2 text-center text-sm text-cream/70">Opening the camera…</p>
-        )}
-
-        {error && (
-          <div className="absolute inset-x-4 top-1/2 -translate-y-1/2 rounded-2xl bg-cream/95 p-4 text-center text-sm text-brown">
-            <p>{error}</p>
-            <button type="button" onClick={close} className="oge-btn-outline mt-3">
-              Choose from device instead
-            </button>
-          </div>
-        )}
-
-        {recording && (
-          <div className="absolute inset-x-0 top-0 h-1 bg-white/20">
-            <div
-              className="h-full bg-rose"
-              style={{ width: `${Math.min(100, (elapsed / (MAX_VIDEO_SECONDS * 1000)) * 100)}%` }}
-            />
-          </div>
-        )}
-
-        {shots.length > 0 && (
-          <div className="absolute inset-x-0 bottom-2 flex justify-center gap-2 px-3">
-            {shots.slice(-5).map((shot) => (
-              <span key={shot.url} className="h-12 w-12 overflow-hidden rounded-lg border border-cream/40">
-                {shot.type === 'photo' ? (
-                  <img src={shot.url} alt="" className="h-full w-full object-cover" />
-                ) : (
-                  <span className="flex h-full w-full items-center justify-center bg-brown/70 text-[10px]">▶ video</span>
-                )}
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="space-y-4 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4">
-        <div className="oge-scrollbar flex gap-2 overflow-x-auto pb-1">
-          {PHOTO_FILTERS.map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              onClick={() => setFilter(option.id)}
-              className={`shrink-0 rounded-full border px-3 py-1.5 text-xs tracking-wide transition ${
-                filter === option.id ? 'border-gold bg-gold/20 text-cream' : 'border-cream/25 text-cream/70'
-              }`}
-            >
-              {option.name}
-            </button>
-          ))}
+      {showGrid && (
+        <div className="pointer-events-none absolute inset-0 z-10" aria-hidden>
+          <div className="absolute inset-y-0 left-1/3 w-px bg-white/25" />
+          <div className="absolute inset-y-0 left-2/3 w-px bg-white/25" />
+          <div className="absolute inset-x-0 top-1/3 h-px bg-white/25" />
+          <div className="absolute inset-x-0 top-2/3 h-px bg-white/25" />
         </div>
+      )}
 
-        <div className="flex items-center justify-between gap-4">
+      {!ready && !error && (
+        <p className="pointer-events-none absolute inset-x-0 top-1/2 z-10 -translate-y-1/2 text-center text-sm text-white/70">
+          Opening the camera…
+        </p>
+      )}
+
+      {pulse && <div className="pointer-events-none absolute inset-0 z-30 bg-white/70" aria-hidden />}
+
+      {error && (
+        <div className="absolute inset-x-6 top-1/2 z-40 -translate-y-1/2 rounded-2xl bg-white/95 p-4 text-center text-sm text-brown">
+          <p>{error}</p>
+          <button type="button" onClick={useDevice} className="oge-btn-outline mt-3">
+            Choose from device instead
+          </button>
+        </div>
+      )}
+
+      {/* top bar */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/65 via-black/25 to-transparent pb-10 pt-[max(0.5rem,env(safe-area-inset-top))]">
+        <div className="pointer-events-auto flex items-center justify-between px-4">
           <button
             type="button"
-            onClick={finish}
-            disabled={!canFinish}
-            className="w-20 rounded-full border border-cream/30 px-3 py-2 text-xs text-cream/80 disabled:opacity-40"
+            onClick={close}
+            aria-label="Close camera"
+            className="flex h-11 w-11 items-center justify-center rounded-full text-white transition active:scale-95"
           >
-            {canFinish ? `Done (${shots.length})` : 'Done'}
+            <CloseIcon className="h-7 w-7" />
           </button>
 
           <button
             type="button"
-            onPointerDown={onShutterDown}
-            onPointerUp={onShutterUp}
-            onPointerCancel={onShutterUp}
-            onContextMenu={(event) => event.preventDefault()}
-            onKeyDown={(event) => {
-              if ((event.key === 'Enter' || event.key === ' ') && ready) {
-                event.preventDefault();
-                takePhoto();
-              }
-            }}
-            aria-label={recording ? 'Release to stop recording' : 'Take a photo, or hold to record a video'}
-            className="touch-none select-none rounded-full p-1"
+            onClick={() => setFlash((mode) => FLASH_ORDER[(FLASH_ORDER.indexOf(mode) + 1) % FLASH_ORDER.length])}
+            aria-label={`Flash ${flash === 'off' ? 'off' : flash === 'on' ? 'on' : 'auto'} — tap to change`}
+            className="flex h-11 items-center gap-1.5 rounded-full px-3 text-white transition active:scale-95"
           >
-            <span
-              className={`flex h-16 w-16 items-center justify-center rounded-full border-4 border-cream transition ${
-                recording ? 'bg-rose' : 'bg-cream/20'
-              }`}
-            >
-              <span className={`rounded-full bg-cream transition-all ${recording ? 'h-5 w-5 rounded-sm' : 'h-12 w-12'}`} />
+            <FlashIcon mode={flash} className="h-7 w-7" />
+            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-white/70">
+              {flash}
             </span>
           </button>
 
-          <span className="w-20 text-center text-[10px] leading-tight text-cream/60">
-            {recording ? 'release to stop' : 'tap photo · hold video'}
-          </span>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen((value) => !value)}
+            aria-label="Camera settings"
+            aria-expanded={settingsOpen}
+            className="flex h-11 w-11 items-center justify-center rounded-full text-white transition active:scale-95"
+          >
+            <GearIcon className="h-7 w-7" />
+          </button>
+        </div>
+
+        {recording && (
+          <div className="mt-2 flex justify-center">
+            <span className="flex items-center gap-2 rounded-full bg-black/55 px-3 py-1 text-xs font-semibold backdrop-blur">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-rose" />
+              {secondsLabel(elapsed)} · {Math.ceil(remainingSeconds)}s left
+            </span>
+          </div>
+        )}
+      </div>
+
+      {settingsOpen && (
+        <div className="absolute right-4 top-[max(4.25rem,calc(env(safe-area-inset-top)+3.75rem))] z-30 w-56 overflow-hidden rounded-2xl border border-white/15 bg-black/70 text-sm backdrop-blur-xl">
+          <button
+            type="button"
+            onClick={() => setShowGrid((value) => !value)}
+            className="flex w-full items-center justify-between px-4 py-3 text-left text-white/90"
+          >
+            Grid lines
+            <span className={`h-5 w-9 rounded-full p-0.5 transition ${showGrid ? 'bg-white' : 'bg-white/25'}`}>
+              <span
+                className={`block h-4 w-4 rounded-full bg-black/70 transition-transform ${showGrid ? 'translate-x-4' : ''}`}
+              />
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMirrorSelfie((value) => !value)}
+            className="flex w-full items-center justify-between border-t border-white/10 px-4 py-3 text-left text-white/90"
+          >
+            Mirror selfie
+            <span className={`h-5 w-9 rounded-full p-0.5 transition ${mirrorSelfie ? 'bg-white' : 'bg-white/25'}`}>
+              <span
+                className={`block h-4 w-4 rounded-full bg-black/70 transition-transform ${mirrorSelfie ? 'translate-x-4' : ''}`}
+              />
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* bottom overlay: shots, filter rail, utility row */}
+      <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/80 via-black/35 to-transparent pt-14 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        {canFinish && (
+          <div className="mb-1 flex items-center justify-center gap-2 px-4">
+            <div className="flex items-center gap-1.5">
+              {shots.slice(-4).map((shot) => (
+                <span key={shot.url} className="h-9 w-9 overflow-hidden rounded-md border border-white/40">
+                  {shot.type === 'photo' ? (
+                    <img
+                      src={shot.url}
+                      alt=""
+                      className="h-full w-full object-cover"
+                      style={{ filter: filterCss(shot.filter) }}
+                    />
+                  ) : (
+                    <span className="flex h-full w-full items-center justify-center bg-black/60 text-[9px]">
+                      ▶
+                    </span>
+                  )}
+                </span>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={finish}
+              className="flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-black"
+            >
+              <CheckIcon className="h-4 w-4" />
+              Done ({shots.length})
+            </button>
+          </div>
+        )}
+
+        <FilterCarousel
+          filters={PHOTO_FILTERS}
+          activeId={filter}
+          frameUrl={frame}
+          mirrored={mirrored}
+          recording={recording}
+          onActiveChange={setFilter}
+          onShutterDown={onShutterDown}
+          onShutterUp={onShutterUp}
+          onShutterKey={takePhoto}
+        />
+
+        <div className="mt-1 flex items-center justify-between gap-3 px-4">
+          <button
+            type="button"
+            onClick={useDevice}
+            aria-label="Add a photo or video from your device"
+            className="h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-white/40 bg-white/10 transition active:scale-95"
+          >
+            {latestShot?.type === 'photo' ? (
+              <img
+                src={latestShot.url}
+                alt=""
+                className="h-full w-full object-cover"
+                style={{ filter: filterCss(latestShot.filter) }}
+              />
+            ) : latestShot?.type === 'video' ? (
+              <video src={latestShot.url} muted playsInline className="h-full w-full object-cover" />
+            ) : (
+              <span className="flex h-full w-full items-center justify-center text-white/85">
+                <DeviceIcon className="h-6 w-6" />
+              </span>
+            )}
+          </button>
+
+          <div className="flex min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-black/50 px-4 py-2.5 backdrop-blur">
+            <span className="truncate text-sm font-semibold text-white">{activeFilter.name}</span>
+            {filter !== 'none' && (
+              <button
+                type="button"
+                onClick={() => setFilter('none')}
+                aria-label="Clear the filter"
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-white/40 text-[11px] leading-none text-white/80"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setFacing((value) => (value === 'environment' ? 'user' : 'environment'))}
+            aria-label="Switch camera"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white transition active:scale-95"
+          >
+            <FlipIcon className="h-7 w-7" />
+          </button>
         </div>
       </div>
     </div>,
