@@ -27,11 +27,19 @@ export default function FilterCarousel({
   onActiveChange,
   onShutterDown,
   onShutterUp,
+  onShutterCancel,
   onShutterKey,
 }) {
   const railRef = useRef(null);
   const slotRefs = useRef([]);
   const lastIndex = useRef(-1);
+  // Where a press on the shutter started, so a sideways swipe scrolls the rail
+  // instead of firing a photo.
+  const pressRef = useRef(null);
+  // Filter that the rail itself just selected. The rail must not scroll itself
+  // to that slot: a finger is still dragging it.
+  const internalPick = useRef(null);
+  const DRAG_SLOP = 10;
   const frameRef = useRef(frameUrl);
   frameRef.current = frameUrl;
 
@@ -63,6 +71,7 @@ export default function FilterCarousel({
 
     if (best !== lastIndex.current) {
       lastIndex.current = best;
+      internalPick.current = filters[best].id;
       onActiveChange?.(filters[best].id);
     }
   }, [filters, onActiveChange]);
@@ -81,7 +90,11 @@ export default function FilterCarousel({
     const slotRect = slot.getBoundingClientRect();
     const delta =
       slotRect.left + slotRect.width / 2 - (railRect.left + railRect.width / 2);
-    if (Math.abs(delta) > 2) {
+    // A pick that came from scrolling is already in the middle, and moving the
+    // rail under the finger would fight the swipe. Only a pick from elsewhere
+    // (the filter pill, reopening the camera) needs the rail to move.
+    const fromRail = internalPick.current === activeId;
+    if (!fromRail && Math.abs(delta) > 2) {
       rail.scrollBy({ left: delta, behavior: lastIndex.current < 0 ? 'instant' : 'smooth' });
     }
     lastIndex.current = index;
@@ -129,15 +142,35 @@ export default function FilterCarousel({
               }
               onPointerDown={(event) => {
                 if (!isActive) return;
+                pressRef.current = { x: event.clientX, y: event.clientY, moved: false };
                 onShutterDown?.(event);
               }}
+              onPointerMove={(event) => {
+                const press = pressRef.current;
+                if (!isActive || !press || press.moved) return;
+                const dx = event.clientX - press.x;
+                const dy = event.clientY - press.y;
+                if (Math.hypot(dx, dy) <= DRAG_SLOP) return;
+                // The finger slid: hand the gesture back to the browser so the
+                // rail pans, and drop the pending hold-to-record press.
+                press.moved = true;
+                try {
+                  event.currentTarget.releasePointerCapture?.(event.pointerId);
+                } catch {
+                  /* capture is best-effort */
+                }
+                onShutterCancel?.();
+              }}
               onPointerUp={() => {
-                if (!isActive) return;
+                const moved = pressRef.current?.moved;
+                pressRef.current = null;
+                if (!isActive || moved) return;
                 onShutterUp?.();
               }}
               onPointerCancel={() => {
+                pressRef.current = null;
                 if (!isActive) return;
-                onShutterUp?.();
+                onShutterCancel?.();
               }}
               onContextMenu={(event) => event.preventDefault()}
               onKeyDown={(event) => {
@@ -150,7 +183,8 @@ export default function FilterCarousel({
               onClick={() => {
                 if (!isActive) onActiveChange?.(filter.id);
               }}
-              className={`relative flex touch-none select-none items-center justify-center rounded-full transition-[width,height,border-width] duration-200 ease-out ${
+              style={{ touchAction: 'auto' }}
+              className={`relative flex select-none items-center justify-center rounded-full transition-[width,height,border-width] duration-200 ease-out ${
                 isActive
                   ? 'h-full w-full border-[3px] border-white'
                   : 'h-[64%] w-[64%] border border-white/25'

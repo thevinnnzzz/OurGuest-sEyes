@@ -405,7 +405,6 @@ export default function CameraCapture({
   }, [addShot, filter, stopRecording, videoSlots]);
 
   const onShutterDown = (event) => {
-    event.preventDefault();
     if (!ready || recording) return;
     try {
       event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -416,6 +415,15 @@ export default function CameraCapture({
       holdTimerRef.current = null;
       startRecording();
     }, HOLD_MS);
+  };
+
+  // The finger slid sideways to scroll the filter rail: no photo, no recording.
+  const onShutterCancel = () => {
+    if (holdTimerRef.current) {
+      clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    if (recorderRef.current?.state === 'recording') stopRecording();
   };
 
   const onShutterUp = () => {
@@ -636,6 +644,7 @@ export default function CameraCapture({
           onActiveChange={setFilter}
           onShutterDown={onShutterDown}
           onShutterUp={onShutterUp}
+          onShutterCancel={onShutterCancel}
           onShutterKey={takePhoto}
         />
 
