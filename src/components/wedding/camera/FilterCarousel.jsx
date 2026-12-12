@@ -23,7 +23,6 @@ export default function FilterCarousel({
   filters,
   activeId,
   frameUrl,
-  mirrored = false,
   recording = false,
   onActiveChange,
   onShutterDown,
@@ -108,6 +107,9 @@ export default function FilterCarousel({
     >
       {filters.map((filter, index) => {
         const isActive = filter.id === activeId;
+        // A fixed photo per filter, like Instagram's preview circles. The live
+        // still is only a fallback if a photo is missing.
+        const preview = filter.preview || frameUrl;
         return (
           <div
             key={filter.id}
@@ -156,32 +158,24 @@ export default function FilterCarousel({
             >
               <span
                 className={`relative flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-white/10 ${
-                  isActive
-                    ? recording
-                      ? 'ring-[6px] ring-rose/80 ring-offset-0'
-                      : ''
-                    : ''
+                  isActive && recording ? 'ring-[6px] ring-rose/80 ring-offset-0' : ''
                 }`}
               >
-                {filter.id === 'none' || !frameUrl ? (
-                  <span className="flex h-full w-full items-center justify-center bg-white/10 text-white/80">
-                    {filter.id === 'none' ? (
-                      <SlashCircleIcon className={isActive ? 'h-8 w-8' : 'h-6 w-6'} />
-                    ) : (
-                      <span className="h-full w-full bg-white/10" />
-                    )}
-                  </span>
-                ) : (
+                {preview ? (
                   <img
-                    src={frameUrl}
+                    src={preview}
                     alt=""
                     draggable={false}
                     className="h-full w-full object-cover"
-                    style={{
-                      filter: filterCss(filter.id),
-                      transform: mirrored ? 'scaleX(-1)' : undefined,
-                    }}
+                    style={{ filter: filterCss(filter.id) }}
                   />
+                ) : (
+                  <span className="h-full w-full bg-white/10" />
+                )}
+                {filter.id === 'none' && (
+                  <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 text-white">
+                    <SlashCircleIcon className={isActive ? 'h-8 w-8' : 'h-6 w-6'} />
+                  </span>
                 )}
               </span>
             </button>

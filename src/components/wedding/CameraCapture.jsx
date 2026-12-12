@@ -632,7 +632,6 @@ export default function CameraCapture({
           filters={PHOTO_FILTERS}
           activeId={filter}
           frameUrl={frame}
-          mirrored={mirrored}
           recording={recording}
           onActiveChange={setFilter}
           onShutterDown={onShutterDown}
