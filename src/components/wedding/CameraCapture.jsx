@@ -155,6 +155,7 @@ export default function CameraCapture({
   const tickRef = useRef(null);
   const startedAtRef = useRef(0);
   const shotsRef = useRef([]);
+  const finishedRef = useRef(false);
   const flashRef = useRef('off');
   const torchReadyRef = useRef(false);
   const pulseTimerRef = useRef(null);
@@ -185,6 +186,7 @@ export default function CameraCapture({
 
   useEffect(() => {
     if (!open) return undefined;
+    finishedRef.current = false;
     setFilter(initialFilter);
   }, [open, initialFilter]);
 
@@ -328,6 +330,25 @@ export default function CameraCapture({
   const photoSlots = remainingPhotos - shots.filter((s) => s.type === 'photo').length;
   const videoSlots = remainingVideos - shots.filter((s) => s.type === 'video').length;
 
+  const stopRecording = useCallback(() => {
+    const recorder = recorderRef.current;
+    if (recorder && recorder.state === 'recording') recorder.stop();
+    clearInterval(tickRef.current);
+  }, []);
+
+  // One photo or one clip ends the session: the camera closes and the share
+  // screen shows the new file.
+  const finish = useCallback(() => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    stopRecording();
+    onCapture?.({
+      shots: shotsRef.current.map(({ file, filter: shotFilter }) => ({ file, filter: shotFilter })),
+      filter,
+    });
+    onClose?.();
+  }, [filter, onCapture, onClose, stopRecording]);
+
   const flashPulse = () => {
     setPulse(true);
     clearTimeout(pulseTimerRef.current);
@@ -361,17 +382,12 @@ export default function CameraCapture({
           return;
         }
         addShot(new File([blob], `snap-${stamp()}.jpg`, { type: 'image/jpeg' }), 'photo', null, filter);
+        finish();
       },
       'image/jpeg',
       0.92,
     );
-  }, [addShot, filter, mirrored, photoSlots, ready]);
-
-  const stopRecording = useCallback(() => {
-    const recorder = recorderRef.current;
-    if (recorder && recorder.state === 'recording') recorder.stop();
-    clearInterval(tickRef.current);
-  }, []);
+  }, [addShot, filter, finish, mirrored, photoSlots, ready]);
 
   const startRecording = useCallback(() => {
     if (!streamRef.current || recorderRef.current?.state === 'recording') return;
@@ -412,6 +428,7 @@ export default function CameraCapture({
         duration,
         filterAtStart,
       );
+      finish();
     };
 
     setRecording(true);
@@ -421,7 +438,7 @@ export default function CameraCapture({
       setElapsed(ms);
       if (ms >= MAX_VIDEO_SECONDS * 1000) stopRecording();
     }, 100);
-  }, [addShot, filter, stopRecording, videoSlots]);
+  }, [addShot, filter, finish, stopRecording, videoSlots]);
 
   const onShutterDown = (event) => {
     if (!ready || recording) return;
@@ -453,15 +470,6 @@ export default function CameraCapture({
       return;
     }
     if (recording) stopRecording();
-  };
-
-  const finish = () => {
-    stopRecording();
-    onCapture?.({
-      shots: shotsRef.current.map(({ file, filter: shotFilter }) => ({ file, filter: shotFilter })),
-      filter,
-    });
-    onClose?.();
   };
 
   const close = () => {
