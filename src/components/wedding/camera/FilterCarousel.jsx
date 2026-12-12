@@ -3,6 +3,9 @@ import { filterCss } from '../../../lib/constants.js';
 
 /** One slot in the rail. The ring, thumb and tap target all live inside it. */
 const SLOT = 100;
+/** Progress ring drawn on the shutter border: 2 x π x r. */
+const RING_RADIUS = 48.4;
+const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
 function SlashCircleIcon({ className = '' }) {
   return (
@@ -24,6 +27,7 @@ export default function FilterCarousel({
   activeId,
   frameUrl,
   recording = false,
+  progress = 0,
   onActiveChange,
   onShutterDown,
   onShutterUp,
@@ -129,7 +133,7 @@ export default function FilterCarousel({
             ref={(element) => {
               slotRefs.current[index] = element;
             }}
-            className="flex shrink-0 snap-center items-center justify-center will-change-transform"
+            className="relative flex shrink-0 snap-center items-center justify-center will-change-transform"
             style={{ width: SLOT, height: SLOT }}
           >
             <button
@@ -186,15 +190,11 @@ export default function FilterCarousel({
               style={{ touchAction: 'auto' }}
               className={`relative flex select-none items-center justify-center rounded-full transition-[width,height,border-width] duration-200 ease-out ${
                 isActive
-                  ? 'h-full w-full border-[3px] border-white'
+                  ? `h-full w-full border-[3px] ${recording ? 'border-white/35' : 'border-white'}`
                   : 'h-[64%] w-[64%] border border-white/25'
-              } ${recording && isActive ? 'animate-pulse' : ''}`}
+              }`}
             >
-              <span
-                className={`relative flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-white/10 ${
-                  isActive && recording ? 'ring-[6px] ring-rose/80 ring-offset-0' : ''
-                }`}
-              >
+              <span className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-white/10">
                 {preview ? (
                   <img
                     src={preview}
@@ -213,6 +213,28 @@ export default function FilterCarousel({
                 )}
               </span>
             </button>
+            {/* Recording progress: a line that grows around the shutter, like a story camera. */}
+            {isActive && (recording || progress > 0) && (
+              <svg
+                className="pointer-events-none absolute inset-0 h-full w-full -rotate-90 text-white"
+                viewBox={`0 0 ${SLOT} ${SLOT}`}
+                aria-hidden
+                style={{ filter: 'drop-shadow(0 0 2px rgba(0,0,0,0.45))' }}
+              >
+                <circle
+                  cx={SLOT / 2}
+                  cy={SLOT / 2}
+                  r={RING_RADIUS}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="3.4"
+                  strokeLinecap="round"
+                  strokeDasharray={RING_LENGTH}
+                  strokeDashoffset={RING_LENGTH * (1 - Math.min(1, Math.max(0, progress)))}
+                  style={{ transition: 'stroke-dashoffset 120ms linear' }}
+                />
+              </svg>
+            )}
           </div>
         );
       })}

@@ -160,6 +160,9 @@ export default function CameraCapture({
   const pulseTimerRef = useRef(null);
 
   const [facing, setFacing] = useState('environment');
+  // The side the picture on screen really comes from. It changes only when the
+  // new stream is playing, so the preview never flips before it swaps.
+  const [streamFacing, setStreamFacing] = useState('environment');
   const [filter, setFilter] = useState(initialFilter);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState(null);
@@ -173,7 +176,7 @@ export default function CameraCapture({
   const [mirrorSelfie, setMirrorSelfie] = useState(true);
   const [pulse, setPulse] = useState(false);
 
-  const mirrored = facing === 'user' && mirrorSelfie;
+  const mirrored = streamFacing === 'user' && mirrorSelfie;
   const activeFilter = PHOTO_FILTERS.find((option) => option.id === filter) || PHOTO_FILTERS[0];
 
   useEffect(() => {
@@ -246,6 +249,7 @@ export default function CameraCapture({
         videoRef.current.play?.().catch(() => {});
       }
       setReady(true);
+      setStreamFacing(facing);
       // Stop the old camera only after the new picture is on screen.
       previous?.getTracks().forEach((track) => track.stop());
     };
@@ -656,6 +660,7 @@ export default function CameraCapture({
           activeId={filter}
           frameUrl={frame}
           recording={recording}
+          progress={recording ? Math.min(1, elapsed / (MAX_VIDEO_SECONDS * 1000)) : 0}
           onActiveChange={setFilter}
           onShutterDown={onShutterDown}
           onShutterUp={onShutterUp}
