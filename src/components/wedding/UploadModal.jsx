@@ -336,14 +336,15 @@ export default function UploadModal({ open, onClose, wedding, remaining, session
                         </>
                       )}
                     </button>
-                    <span className="absolute left-1.5 top-1.5 rounded-full bg-brown-dark/70 px-2 py-0.5 text-[9px] uppercase tracking-[0.12em] text-cream">
+                    {/* These sit on the photo, so they stay dark in every theme. */}
+                    <span className="absolute left-1.5 top-1.5 rounded-full bg-black/65 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-white">
                       {item.type}
                     </span>
                     <button
                       type="button"
                       onClick={() => removeFile(item.id)}
                       aria-label={`Remove ${item.file.name}`}
-                      className="absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-brown-dark/70 text-sm leading-none text-cream"
+                      className="absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-base font-semibold leading-none text-white shadow-sm transition hover:bg-black/80"
                     >
                       ×
                     </button>
