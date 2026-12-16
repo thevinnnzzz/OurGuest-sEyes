@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import Modal from '../ui/Modal.jsx';
-import { DOWNLOAD_FILTERS, downloadCounts } from '../../lib/downloads.js';
+import {
+  DOWNLOAD_FILTERS,
+  downloadCounts,
+  FOLDER_DOWNLOAD_MIN_ITEMS,
+  folderSavingSupported,
+} from '../../lib/downloads.js';
 
 function optionCount(id, counts) {
   if (id === 'media') return counts.media;
@@ -22,6 +27,7 @@ export default function DownloadModal({ open, onClose, media = [], notes = [], b
   }, [open, counts.media]);
 
   const selected = optionCount(filter, counts);
+  const willUseFolder = selected >= FOLDER_DOWNLOAD_MIN_ITEMS && folderSavingSupported();
   const percent = progress && progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
 
   return (
@@ -38,10 +44,18 @@ export default function DownloadModal({ open, onClose, media = [], notes = [], b
           <p className="text-sm text-brown">
             {result.error
               ? result.error
-              : result.failures
-                ? `Saved ${result.included} of ${result.total} items. ${result.failures} could not be fetched.`
-                : `Saved all ${result.total} item${result.total === 1 ? '' : 's'} to your downloads.`}
+              : result.folder
+                ? `${result.included === result.total ? `Saved all ${result.total}` : `Saved ${result.included} of ${result.total}`} item${result.total === 1 ? '' : 's'} in the folder “${result.folder}”.${result.failures ? ` ${result.failures} could not be fetched.` : ''}`
+                : result.failures
+                  ? `Saved ${result.included} of ${result.total} items. ${result.failures} could not be fetched.`
+                  : `Saved all ${result.total} item${result.total === 1 ? '' : 's'} as one ZIP file in your downloads.`}
           </p>
+          {result.folder && (
+            <p className="text-xs leading-snug text-brown/50">
+              Open your device's Files or Downloads app to find the “{result.folder}” folder.
+              {result.parentName ? ` It was saved in “${result.parentName}”.` : ''}
+            </p>
+          )}
           {result.fileName && <p className="text-xs text-brown/50">{result.fileName}</p>}
           <button type="button" className="oge-btn-primary w-full" onClick={onClose}>
             Done
@@ -54,7 +68,7 @@ export default function DownloadModal({ open, onClose, media = [], notes = [], b
           </div>
           <p className="text-center text-xs text-brown/60">{progress?.label || 'Packing…'}</p>
           <p className="text-center text-[11px] text-brown/40">
-            Keep this open until the archive finishes.
+            Keep this open until the download finishes.
           </p>
         </div>
       ) : (
@@ -104,7 +118,9 @@ export default function DownloadModal({ open, onClose, media = [], notes = [], b
             disabled={selected === 0}
             onClick={() => onDownload(filter)}
           >
-            Download {selected} item{selected === 1 ? '' : 's'}
+            {willUseFolder
+              ? `Save ${selected} item${selected === 1 ? '' : 's'} in a folder`
+              : `Download ${selected} item${selected === 1 ? '' : 's'}`}
           </button>
         </>
       )}

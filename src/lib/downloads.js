@@ -18,6 +18,23 @@ export const DOWNLOAD_FILTERS = [
 const FILTER_IDS = DOWNLOAD_FILTERS.map((entry) => entry.id);
 export const NOTE_PREVIEW_CACHE = new Map();
 
+/** More items than this are saved into a named folder when the browser allows it. */
+export const FOLDER_DOWNLOAD_MIN_ITEMS = 3;
+
+/** Browsers with the File System Access folder picker (Chrome, Edge on desktop and Android 132+). */
+export function folderSavingSupported() {
+  return typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
+}
+
+function sanitizeFolderName(value) {
+  return String(value || '')
+    .replace(/[\\/:*?"<>|]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60)
+    .replace(/[. ]+$/g, '');
+}
+
 /** How many items each filter would produce. */
 export function downloadCounts({ media = [], notes = [] } = {}) {
   const noteCards = notes.filter((note) => (note?.body || '').trim().length > 0);
@@ -32,7 +49,10 @@ export function downloadCounts({ media = [], notes = [] } = {}) {
   };
 }
 
-/**\n * Pure filter: the modal's radio state maps to exactly this. An unknown filter\n * is a programming error, not something to silently widen to "all".\n */
+/**
+ * Pure filter: the modal's radio state maps to exactly this. An unknown filter
+ * is a programming error, not something to silently widen to "all".
+ */
 export function selectDownloadItems({ media = [], notes = [], filter = 'all' } = {}) {
   if (!FILTER_IDS.includes(filter)) {
     throw new TypeError(`Unknown download filter \"${filter}\" (expected ${FILTER_IDS.join(', ')})`);
@@ -103,23 +123,25 @@ export async function saveItem({ item, kind = 'media', guestName, eventName = ''
   return saveBlob(blob, mediaFileName(item, index, guestName));
 }
 
-/**\n * Builds the archive for one filter. Fetch and render failures are collected\n * rather than aborting the whole download — the caller reports how many of how\n * many items actually made it in.\n */
-export async function buildGalleryZip({
+/**
+ * Fetches and renders every selected item once. Both the ZIP archive and the
+ * folder writer turn this same list into files, so they never drift apart.
+ */
+async function collectGalleryFiles({
   media = [],
   notes = [],
   filter = 'all',
   guestNameById = {},
   eventName = '',
-  zipName = 'our-guests-eyes.zip',
   onProgress = () => {},
 } = {}) {
   const selection = selectDownloadItems({ media, notes, filter });
   const total = selection.media.length + selection.notes.length;
-  const zip = new JSZip();
+  const files = [];
   const failures = [];
 
-  const mediaFolder = selection.notes.length ? zip.folder('photos-and-videos') : zip;
-  const noteFolder = selection.media.length ? zip.folder('note-cards') : zip;
+  const mediaFolder = selection.notes.length ? 'photos-and-videos' : null;
+  const noteFolder = selection.media.length ? 'note-cards' : null;
 
   if (selection.notes.length) await ensureNoteCardFonts();
 
@@ -134,7 +156,7 @@ export async function buildGalleryZip({
     const guestName = guestNameById[item.guest_id];
     try {
       const blob = await fetchBlob(item.url);
-      mediaFolder.file(mediaFileName(item, index, guestName), blob);
+      files.push({ folder: mediaFolder, name: mediaFileName(item, index, guestName), blob });
     } catch (error) {
       failures.push({ item, reason: error.message });
     }
@@ -149,12 +171,48 @@ export async function buildGalleryZip({
         { id: note.id, body: note.body, createdAt: note.created_at, guestName: resolvedGuestName(guestName), eventName },
         { scale: 2 },
       );
-      noteFolder.file(noteDownloadName(note, index, guestName), await noteCardToBlob(canvas, { format: 'png' }));
+      files.push({
+        folder: noteFolder,
+        name: noteDownloadName(note, index, guestName),
+        blob: await noteCardToBlob(canvas, { format: 'png' }),
+      });
     } catch (error) {
       failures.push({ item: note, reason: error.message });
     }
     tick(`Note from ${resolvedGuestName(guestName)}`);
   }
+
+  return { files, total, failures };
+}
+
+/**
+ * Builds the archive for one filter. Fetch and render failures are collected
+ * rather than aborting the whole download — the caller reports how many of how
+ * many items actually made it in.
+ */
+export async function buildGalleryZip({
+  media = [],
+  notes = [],
+  filter = 'all',
+  guestNameById = {},
+  eventName = '',
+  zipName = 'our-guests-eyes.zip',
+  onProgress = () => {},
+} = {}) {
+  const { files, total, failures } = await collectGalleryFiles({
+    media,
+    notes,
+    filter,
+    guestNameById,
+    eventName,
+    onProgress,
+  });
+
+  const zip = new JSZip();
+  files.forEach((file) => {
+    const target = file.folder ? zip.folder(file.folder) : zip;
+    target.file(file.name, file.blob);
+  });
 
   onProgress({ done: total, total, label: 'Zipping…' });
   const blob = await zip.generateAsync(
@@ -163,4 +221,78 @@ export async function buildGalleryZip({
   );
 
   return { blob, name: zipName, total, included: total - failures.length, failures };
+}
+
+async function pickDownloadParentFolder() {
+  const picker = window.showDirectoryPicker;
+  try {
+    return await picker({ id: 'oge-gallery', mode: 'readwrite', startIn: 'downloads' });
+  } catch (err) {
+    // Some browsers reject the well-known start folder or the id option.
+    if (err?.name === 'AbortError' || !(err instanceof TypeError)) throw err;
+    return picker({ mode: 'readwrite' });
+  }
+}
+
+async function writeBlobToFolder(root, folder, fileName, blob) {
+  let dir = root;
+  if (folder) dir = await root.getDirectoryHandle(folder, { create: true });
+  const fileHandle = await dir.getFileHandle(fileName, { create: true });
+  const writable = await fileHandle.createWritable();
+  await writable.write(blob);
+  await writable.close();
+}
+
+/**
+ * Saves the selected items as real files inside a new named folder. The guest
+ * picks a parent folder (the picker starts in Downloads); the app creates the
+ * named folder there and writes the photos, videos and note cards into it.
+ * Returns `{ cancelled: true }` when the guest closes the picker.
+ */
+export async function saveGalleryToFolder({
+  media = [],
+  notes = [],
+  filter = 'all',
+  guestNameById = {},
+  eventName = '',
+  folderName = 'Our Guests\' Eyes',
+  onProgress = () => {},
+} = {}) {
+  if (!folderSavingSupported()) {
+    throw new Error('This browser cannot save files into a folder.');
+  }
+
+  let parent;
+  try {
+    parent = await pickDownloadParentFolder();
+  } catch (err) {
+    if (err?.name === 'AbortError') return { cancelled: true };
+    throw err;
+  }
+
+  const safeFolderName = sanitizeFolderName(folderName) || 'Our Guests\' Eyes';
+  onProgress({ done: 0, total: 0, label: 'Getting your moments ready…' });
+
+  const { files, total, failures } = await collectGalleryFiles({
+    media,
+    notes,
+    filter,
+    guestNameById,
+    eventName,
+    onProgress,
+  });
+
+  const root = await parent.getDirectoryHandle(safeFolderName, { create: true });
+  onProgress({ done: total, total, label: 'Saving to your folder…' });
+  for (const file of files) {
+    await writeBlobToFolder(root, file.folder, file.name, file.blob);
+  }
+
+  return {
+    folderName: safeFolderName,
+    parentName: parent.name,
+    total,
+    included: total - failures.length,
+    failures,
+  };
 }

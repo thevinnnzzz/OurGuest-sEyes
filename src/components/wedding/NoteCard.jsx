@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import Modal from '../ui/Modal.jsx';
+import HeartDownloadOverlay from '../ui/HeartDownloadOverlay.jsx';
 import { resolvedGuestName } from '../../lib/attribution.js';
 import {
   createNoteCardCanvas,
@@ -136,6 +137,7 @@ export default function NoteCardViewer({ note, author, eventName = '', onClose }
 
   const save = async (format) => {
     setBusy(format);
+    const startedAt = Date.now();
     try {
       await downloadNoteCard(
         {
@@ -147,6 +149,9 @@ export default function NoteCardViewer({ note, author, eventName = '', onClose }
         },
         { format, scale: 2 },
       );
+      // Keep the heart visible long enough to be seen while the card renders.
+      const remaining = 550 - (Date.now() - startedAt);
+      if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
     } finally {
       setBusy(null);
     }
@@ -189,6 +194,12 @@ export default function NoteCardViewer({ note, author, eventName = '', onClose }
           </div>
         </div>
       )}
+
+      <HeartDownloadOverlay
+        open={Boolean(busy)}
+        label="Saving your note card…"
+        hint="Preparing a high-resolution image."
+      />
     </Modal>
   );
 }

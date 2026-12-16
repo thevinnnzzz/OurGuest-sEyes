@@ -4,7 +4,13 @@ import Modal from '../ui/Modal.jsx';
 import EmptyState from '../ui/EmptyState.jsx';
 import { filterCss } from '../../lib/constants.js';
 import { resolvedGuestName } from '../../lib/attribution.js';
-import { buildGalleryZip, saveBlob } from '../../lib/downloads.js';
+import {
+  buildGalleryZip,
+  FOLDER_DOWNLOAD_MIN_ITEMS,
+  folderSavingSupported,
+  saveBlob,
+  saveGalleryToFolder,
+} from '../../lib/downloads.js';
 import NoteCardViewer, { NoteCardTile, useNoteCardImage } from './NoteCard.jsx';
 
 function typeLabel(item) {
@@ -209,6 +215,7 @@ export default function GuestAlbums({
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
+  const [saveInfo, setSaveInfo] = useState(null);
 
   // The note card is headed with the couple's names, so every card drawn here
   // must know them.
@@ -265,6 +272,7 @@ export default function GuestAlbums({
     setSelecting(false);
     setSelectedIds(new Set());
     setSaveError(null);
+    setSaveInfo(null);
     setOpenGuestId(null);
   };
 
@@ -273,6 +281,7 @@ export default function GuestAlbums({
     setSelecting(false);
     setSelectedIds(new Set());
     setSaveError(null);
+    setSaveInfo(null);
     setOpenGuestId(albumId);
   };
 
@@ -301,21 +310,47 @@ export default function GuestAlbums({
 
   const downloadSelected = async () => {
     if (!active || saving) return;
-    const media = active.items.filter((item) => selectedIds.has(mediaKey(item)));
-    const notes = active.notes.filter((note) => selectedIds.has(noteKey(note)));
-    if (!media.length && !notes.length) return;
+    const pickedMedia = active.items.filter((item) => selectedIds.has(mediaKey(item)));
+    const pickedNotes = active.notes.filter((note) => selectedIds.has(noteKey(note)));
+    const pickedCount = pickedMedia.length + pickedNotes.length;
+    if (!pickedCount) return;
+    // More than two items: let the guest pick where to save (the picker starts
+    // in Downloads), then create a named folder there for the files.
+    const useFolder = pickedCount >= FOLDER_DOWNLOAD_MIN_ITEMS && folderSavingSupported();
     setSaving(true);
     setSaveError(null);
+    setSaveInfo(null);
     try {
+      if (useFolder) {
+        const saved = await saveGalleryToFolder({
+          media: pickedMedia,
+          notes: pickedNotes,
+          filter: 'all',
+          guestNameById,
+          eventName,
+          folderName: eventName ? `${eventName} - ${active.name || 'Guest'}` : `${active.name || 'Guest'} album`,
+        });
+        if (saved.cancelled) return;
+        setSaveInfo(
+          `Saved ${saved.included === saved.total ? `all ${saved.total}` : `${saved.included} of ${saved.total}`} item${saved.total === 1 ? '' : 's'} in the folder “${saved.folderName}”. Open your Files or Downloads app to find it.${saved.failures ? ` ${saved.failures} could not be fetched.` : ''}`,
+        );
+        setSelecting(false);
+        setSelectedIds(new Set());
+        return;
+      }
+
       const archive = await buildGalleryZip({
-        media,
-        notes,
+        media: pickedMedia,
+        notes: pickedNotes,
         filter: 'all',
         guestNameById,
         eventName,
         zipName: `${active.name || 'guest'} album.zip`,
       });
       saveBlob(archive.blob, archive.name);
+      setSaveInfo(
+        `Saved ${archive.included === archive.total ? `all ${archive.total}` : `${archive.included} of ${archive.total}`} item${archive.total === 1 ? '' : 's'} as one ZIP file in your downloads.`,
+      );
       setSelecting(false);
       setSelectedIds(new Set());
     } catch (error) {
@@ -395,6 +430,11 @@ export default function GuestAlbums({
                 .join(' · ')}{' '}
               shared by this guest
             </p>
+            {saveInfo && (
+              <p className="mb-3 rounded-xl border border-gold/30 bg-gold/10 px-3 py-2 text-[11px] leading-snug text-brown">
+                {saveInfo}
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {active.items.map((item, index) => (
                 <button
@@ -496,7 +536,7 @@ export default function GuestAlbums({
                   className="oge-btn-primary px-4 py-1.5 text-xs disabled:opacity-50"
                 >
                   {saving
-                    ? 'Packing…'
+                    ? 'Saving…'
                     : selectedIds.size
                       ? `Download ${selectedIds.size} item${selectedIds.size === 1 ? '' : 's'}`
                       : 'Choose items'}

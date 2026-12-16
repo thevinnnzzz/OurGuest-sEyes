@@ -8,6 +8,7 @@ import { supabase, supabaseReady } from '../../lib/supabase.js';
 import GuestAlbums from '../../components/wedding/GuestAlbums.jsx';
 import UploadModal from '../../components/wedding/UploadModal.jsx';
 import HeartLoader from '../../components/ui/HeartLoader.jsx';
+import HeartDownloadOverlay from '../../components/ui/HeartDownloadOverlay.jsx';
 import EmptyState from '../../components/ui/EmptyState.jsx';
 import InstallApp from '../../components/ui/InstallApp.jsx';
 import BottomNav, { DEFAULT_TAB, TABS } from '../../components/feed/BottomNav.jsx';
@@ -17,21 +18,36 @@ import GalleryHeader from '../../components/wedding/GalleryHeader.jsx';
 import DownloadModal from '../../components/wedding/DownloadModal.jsx';
 import ProfileSheet from '../../components/wedding/ProfileSheet.jsx';
 import { hasGuestPosted } from '../../lib/posting.js';
-import { buildGalleryZip, saveBlob } from '../../lib/downloads.js';
+import {
+  buildGalleryZip,
+  downloadCounts,
+  FOLDER_DOWNLOAD_MIN_ITEMS,
+  folderSavingSupported,
+  saveBlob,
+  saveGalleryToFolder,
+} from '../../lib/downloads.js';
 
-async function downloadUrl(url, filename) {
-  try {
-    const res = await fetch(url);
-    const blob = await res.blob();
-    const blobUrl = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = blobUrl;
-    a.download = filename;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 4000);
-  } catch {
-    window.open(url, '_blank', 'noopener');
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Fetches a file and reports real progress when the server sends a size. */
+async function fetchMediaBlob(url, onProgress) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Could not fetch the file (HTTP ${res.status}).`);
+  const total = Number(res.headers.get('content-length')) || 0;
+  if (!res.body?.getReader || !total) return res.blob();
+
+  const reader = res.body.getReader();
+  const chunks = [];
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    received += value.length;
+    onProgress(Math.min(99, Math.round((received / total) * 100)));
   }
+  onProgress(100);
+  return new Blob(chunks, { type: res.headers.get('content-type') || 'application/octet-stream' });
 }
 
 export default function GuestGallery() {
@@ -50,6 +66,8 @@ export default function GuestGallery() {
   const [remaining, setRemaining] = useState({ photos: 0, videos: 0 });
   const [tab, setTab] = useState(DEFAULT_TAB);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [downloadJob, setDownloadJob] = useState(null);
+  const downloadLockRef = useRef(false);
   const bootedRef = useRef(false);
 
   const deadlineRef = useMemo(
@@ -143,6 +161,31 @@ export default function GuestGallery() {
     computeRemaining(wedding, data || [], session);
   };
 
+  // One photo or video from either tab: show the heart while the file is
+  // fetched, then hand it to the device as a normal download.
+  const downloadMedia = async (item) => {
+    if (!item || downloadLockRef.current) return;
+    downloadLockRef.current = true;
+    const isVideo = item.type === 'video';
+    setDownloadJob({ label: isVideo ? 'Saving your video…' : 'Saving your photo…', progress: null });
+    const startedAt = Date.now();
+    try {
+      const blob = await fetchMediaBlob(item.url, (percent) => {
+        setDownloadJob((job) => (job ? { ...job, progress: percent } : job));
+      });
+      // Keep the heart visible long enough to be seen on fast connections.
+      const remaining = 650 - (Date.now() - startedAt);
+      if (remaining > 0) await wait(remaining);
+      const fileName = item.url.split('/').pop() || (isVideo ? 'video.mp4' : 'photo.jpg');
+      saveBlob(blob, fileName);
+    } catch {
+      window.open(item.url, '_blank', 'noopener');
+    } finally {
+      setDownloadJob(null);
+      downloadLockRef.current = false;
+    }
+  };
+
   const openSaveAll = () => {
     setSaveResult(null);
     setSaveProgress(null);
@@ -151,11 +194,42 @@ export default function GuestGallery() {
 
   const runDownload = async (filter) => {
     setSaveResult(null);
-    setSaveProgress({ done: 0, total: 0, label: 'Packing…' });
+    const notes = book.messages;
+    const counts = downloadCounts({ media, notes });
+    const selectedCount =
+      filter === 'media' ? counts.media : filter === 'notes' ? counts.notes : counts.all;
+    // More than two items go into a named folder inside the folder the guest
+    // picks (the picker starts in Downloads), so the files are easy to find.
+    const useFolder = selectedCount >= FOLDER_DOWNLOAD_MIN_ITEMS && folderSavingSupported();
+    setSaveProgress({ done: 0, total: 0, label: useFolder ? 'Choose a folder…' : 'Packing…' });
     try {
+      if (useFolder) {
+        const saved = await saveGalleryToFolder({
+          media,
+          notes,
+          filter,
+          guestNameById,
+          eventName: names,
+          folderName: names ? `${names} - Our Guests' Eyes` : "Our Guests' Eyes",
+          onProgress: setSaveProgress,
+        });
+        if (saved.cancelled) {
+          setSaveResult(null);
+          return;
+        }
+        setSaveResult({
+          folder: saved.folderName,
+          parentName: saved.parentName,
+          total: saved.total,
+          included: saved.included,
+          failures: saved.failures.length,
+        });
+        return;
+      }
+
       const archive = await buildGalleryZip({
         media,
-        notes: book.messages,
+        notes,
         filter,
         guestNameById,
         eventName: names,
@@ -267,7 +341,7 @@ export default function GuestGallery() {
               onToggleLike={interactions.toggleLike}
               onAddComment={interactions.addComment}
               onToggleCommentLike={interactions.toggleCommentLike}
-              onDownload={(item) => downloadUrl(item.url, item.url.split('/').pop())}
+              onDownload={downloadMedia}
               emptyState={emptyPhotos}
             />
           )}
@@ -313,7 +387,7 @@ export default function GuestGallery() {
                 session={session}
                 onUpload={isLive ? () => setUploadOpen(true) : undefined}
                 onToggleLike={interactions.toggleLike}
-                onDownload={(item) => downloadUrl(item.url, item.url.split('/').pop())}
+                onDownload={downloadMedia}
               />
             </div>
           )}
@@ -359,6 +433,12 @@ export default function GuestGallery() {
       )}
 
       <InstallApp />
+
+      <HeartDownloadOverlay
+        open={Boolean(downloadJob)}
+        label={downloadJob?.label}
+        progress={downloadJob?.progress ?? null}
+      />
     </div>
   );
 }
