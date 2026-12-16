@@ -37,6 +37,18 @@
 
   --oge-header-h: 3.5rem;
   --oge-nav-h: 4.25rem;
+  /* Extra space above the guest header only in browser fullscreen mode. */
+  --oge-header-offset: 0px;
+}
+
+/* In browser fullscreen the page runs edge to edge under the camera cutout,
+   and the browser can report no top safe-area inset there. Lower the guest
+   header so the guest's name and avatar are never cut off. */
+html:fullscreen {
+  --oge-header-offset: max(1.5rem, env(safe-area-inset-top, 0px));
+}
+html:-webkit-full-screen {
+  --oge-header-offset: max(1.5rem, env(safe-area-inset-top, 0px));
 }
 
 [data-theme='garden-daytime'] {
@@ -229,7 +241,7 @@ select,
   .oge-filter-none { filter: none; }
   /* Reels fill exactly the space between the app header and the bottom bar. */
   .oge-feed-height {
-    height: calc(100dvh - var(--oge-header-h) - var(--oge-nav-h) - env(safe-area-inset-bottom));
+    height: calc(100dvh - var(--oge-header-h) - var(--oge-header-offset) - var(--oge-nav-h) - env(safe-area-inset-bottom));
   }
   .oge-fade-in { animation: oge-fade 0.5s ease both; }
   @keyframes oge-fade {

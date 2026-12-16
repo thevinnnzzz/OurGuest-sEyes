@@ -25,7 +25,7 @@ export default function GalleryHeader({
     .join(' · ');
 
   return (
-    <header className="sticky top-0 z-20 flex h-[var(--oge-header-h)] items-center gap-3 border-b border-brown/10 bg-cream/95 px-3 backdrop-blur">
+    <header className="sticky top-0 z-20 flex h-[calc(var(--oge-header-h)+var(--oge-header-offset))] items-center gap-3 border-b border-brown/10 bg-cream/95 px-3 pt-[var(--oge-header-offset)] backdrop-blur">
       {/* The identity block opens the guest's profile settings. */}
       <button
         type="button"
