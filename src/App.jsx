@@ -8,6 +8,7 @@ import Dashboard from './pages/admin/Dashboard.jsx';
 import GuestRegister from './pages/wedding/GuestRegister.jsx';
 import GuestGallery from './pages/wedding/GuestGallery.jsx';
 import HeartLoader from './components/ui/HeartLoader.jsx';
+import GuestFullscreen from './components/ui/GuestFullscreen.jsx';
 import { useAppTheme } from './hooks/useAppearance.js';
 import { applyAppTheme } from './lib/appearance.js';
 import { supabase, supabaseReady } from './lib/supabase.js';
@@ -111,6 +112,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <ThemeRoot />
+      <GuestFullscreen />
       <EventProvider>
         <LaunchRedirect />
         <Routes>
