@@ -332,8 +332,9 @@ export default function GuestAlbums({
           guestNameById,
           eventName,
         });
+        const failed = saved.failures.length;
         setSaveInfo(
-          `Saved ${saved.included === saved.total ? `all ${saved.total}` : `${saved.included} of ${saved.total}`} item${saved.total === 1 ? '' : 's'} as separate files in your downloads.${saved.failures ? ` ${saved.failures} could not be fetched.` : ''}`,
+          `Saved ${saved.included === saved.total ? `all ${saved.total}` : `${saved.included} of ${saved.total}`} item${saved.total === 1 ? '' : 's'} as separate files in your downloads.${failed ? ` ${failed} could not be fetched.` : ''}`,
         );
         setSelecting(false);
         setSelectedIds(new Set());
@@ -349,8 +350,9 @@ export default function GuestAlbums({
           folderName: eventName ? `${eventName} - ${active.name || 'Guest'}` : `${active.name || 'Guest'} album`,
         });
         if (saved.cancelled) return;
+        const failed = saved.failures.length;
         setSaveInfo(
-          `Saved ${saved.included === saved.total ? `all ${saved.total}` : `${saved.included} of ${saved.total}`} item${saved.total === 1 ? '' : 's'} in the folder “${saved.folderName}”. Open your Files or Downloads app to find it.${saved.failures ? ` ${saved.failures} could not be fetched.` : ''}`,
+          `Saved ${saved.included === saved.total ? `all ${saved.total}` : `${saved.included} of ${saved.total}`} item${saved.total === 1 ? '' : 's'} in the folder “${saved.folderName}”. Open your Files or Downloads app to find it.${failed ? ` ${failed} could not be fetched.` : ''}`,
         );
         setSelecting(false);
         setSelectedIds(new Set());
@@ -366,8 +368,9 @@ export default function GuestAlbums({
         zipName: `${active.name || 'guest'} album.zip`,
       });
       saveBlob(archive.blob, archive.name);
+      const failed = archive.failures.length;
       setSaveInfo(
-        `Saved ${archive.included === archive.total ? `all ${archive.total}` : `${archive.included} of ${archive.total}`} item${archive.total === 1 ? '' : 's'} as one ZIP file in your downloads.`,
+        `Saved ${archive.included === archive.total ? `all ${archive.total}` : `${archive.included} of ${archive.total}`} item${archive.total === 1 ? '' : 's'} as one ZIP file in your downloads.${failed ? ` ${failed} could not be fetched.` : ''}`,
       );
       setSelecting(false);
       setSelectedIds(new Set());
