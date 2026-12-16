@@ -18,11 +18,13 @@ import GalleryHeader from '../../components/wedding/GalleryHeader.jsx';
 import DownloadModal from '../../components/wedding/DownloadModal.jsx';
 import ProfileSheet from '../../components/wedding/ProfileSheet.jsx';
 import { hasGuestPosted } from '../../lib/posting.js';
+import { filterCss } from '../../lib/constants.js';
 import {
   buildGalleryZip,
   downloadCounts,
   FOLDER_DOWNLOAD_MIN_ITEMS,
   folderSavingSupported,
+  prepareMediaBlob,
   saveBlob,
   saveGalleryFiles,
   saveGalleryToFolder,
@@ -171,13 +173,18 @@ export default function GuestGallery() {
     setDownloadJob({ label: isVideo ? 'Saving your video…' : 'Saving your photo…', progress: null });
     const startedAt = Date.now();
     try {
-      const blob = await fetchMediaBlob(item.url, (percent) => {
+      const original = await fetchMediaBlob(item.url, (percent) => {
         setDownloadJob((job) => (job ? { ...job, progress: percent } : job));
       });
+      const blob = await prepareMediaBlob(original, item);
       // Keep the heart visible long enough to be seen on fast connections.
       const remaining = 650 - (Date.now() - startedAt);
       if (remaining > 0) await wait(remaining);
-      const fileName = item.url.split('/').pop() || (isVideo ? 'video.mp4' : 'photo.jpg');
+      let fileName = item.url.split('/').pop() || (isVideo ? 'video.mp4' : 'photo.jpg');
+      if (!isVideo && filterCss(item.filter_name) !== 'none') {
+        // A filtered photo is saved as a JPEG.
+        fileName = `${fileName.replace(/\.[a-z0-9]+$/i, '')}.jpg`;
+      }
       saveBlob(blob, fileName);
     } catch {
       window.open(item.url, '_blank', 'noopener');

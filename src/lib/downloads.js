@@ -2,6 +2,7 @@ import JSZip from 'jszip';
 import { createNoteCardCanvas, ensureNoteCardFonts, noteCardToBlob } from './noteCard.js';
 import { resolvedGuestName } from './attribution.js';
 import { readNoteFont, NOTE_FONTS } from './appearance.js';
+import { filterCss } from './constants.js';
 
 /**
  * Download manager for the gallery.
@@ -89,6 +90,190 @@ export async function fetchBlob(url) {
   return response.blob();
 }
 
+function saturateMatrix(s) {
+  return [
+    0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s,
+    0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s,
+    0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s,
+  ];
+}
+
+function sepiaMatrix(amount) {
+  const t = 1 - amount;
+  return [
+    0.393 + 0.607 * t, 0.769 - 0.769 * t, 0.189 - 0.189 * t,
+    0.349 - 0.349 * t, 0.686 + 0.314 * t, 0.168 - 0.168 * t,
+    0.272 - 0.272 * t, 0.534 - 0.534 * t, 0.131 + 0.869 * t,
+  ];
+}
+
+function hueRotateMatrix(rad) {
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  return [
+    0.213 + c * 0.787 - s * 0.213, 0.715 - c * 0.715 - s * 0.715, 0.072 - c * 0.072 + s * 0.928,
+    0.213 - c * 0.213 + s * 0.143, 0.715 + c * 0.285 + s * 0.14, 0.072 - c * 0.072 - s * 0.283,
+    0.213 - c * 0.213 - s * 0.787, 0.715 - c * 0.715 + s * 0.715, 0.072 + c * 0.928 + s * 0.072,
+  ];
+}
+
+/** Turns the app's CSS filter string into colour-matrix steps (for browsers without canvas filters). */
+function parseCssFilters(css) {
+  const ops = [];
+  const pattern = /([a-z-]+)\(([^)]*)\)/gi;
+  let match;
+  while ((match = pattern.exec(css))) {
+    const name = match[1].toLowerCase();
+    const raw = match[2].trim();
+    const number = parseFloat(raw);
+    if (!Number.isFinite(number)) continue;
+    const amount = raw.endsWith('%') ? number / 100 : number;
+    if (name === 'saturate') {
+      ops.push({ matrix: saturateMatrix(amount), offset: [0, 0, 0] });
+    } else if (name === 'sepia') {
+      ops.push({ matrix: sepiaMatrix(Math.min(1, Math.max(0, amount))), offset: [0, 0, 0] });
+    } else if (name === 'grayscale') {
+      ops.push({ matrix: saturateMatrix(1 - Math.min(1, Math.max(0, amount))), offset: [0, 0, 0] });
+    } else if (name === 'hue-rotate') {
+      const rad = raw.endsWith('turn')
+        ? number * Math.PI * 2
+        : raw.endsWith('grad')
+          ? (number * Math.PI) / 200
+          : raw.endsWith('rad')
+            ? number
+            : (number * Math.PI) / 180;
+      ops.push({ matrix: hueRotateMatrix(rad), offset: [0, 0, 0] });
+    } else if (name === 'contrast') {
+      const shift = 0.5 * (1 - amount);
+      ops.push({
+        matrix: [amount, 0, 0, 0, amount, 0, 0, 0, amount],
+        offset: [shift, shift, shift],
+      });
+    } else if (name === 'brightness') {
+      ops.push({ matrix: [amount, 0, 0, 0, amount, 0, 0, 0, amount], offset: [0, 0, 0] });
+    }
+  }
+  return ops;
+}
+
+function applyPixelFilters(ctx, width, height, ops) {
+  const image = ctx.getImageData(0, 0, width, height);
+  const data = image.data;
+  for (let i = 0; i < data.length; i += 4) {
+    let r = data[i] / 255;
+    let g = data[i + 1] / 255;
+    let b = data[i + 2] / 255;
+    for (const op of ops) {
+      const m = op.matrix;
+      const o = op.offset;
+      const nr = m[0] * r + m[1] * g + m[2] * b + o[0];
+      const ng = m[3] * r + m[4] * g + m[5] * b + o[1];
+      const nb = m[6] * r + m[7] * g + m[8] * b + o[2];
+      r = nr < 0 ? 0 : nr > 1 ? 1 : nr;
+      g = ng < 0 ? 0 : ng > 1 ? 1 : ng;
+      b = nb < 0 ? 0 : nb > 1 ? 1 : nb;
+    }
+    data[i] = Math.round(r * 255);
+    data[i + 1] = Math.round(g * 255);
+    data[i + 2] = Math.round(b * 255);
+  }
+  ctx.putImageData(image, 0, 0);
+}
+
+async function decodeImageBlob(blob) {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      let bitmap;
+      try {
+        bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+      } catch {
+        bitmap = await createImageBitmap(blob);
+      }
+      return {
+        source: bitmap,
+        width: bitmap.width,
+        height: bitmap.height,
+        close: () => bitmap.close?.(),
+      };
+    } catch {
+      /* fall through to an <img> element */
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.decoding = 'async';
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = () => reject(new Error('The photo could not be read.'));
+      img.src = url;
+    });
+    return {
+      source: img,
+      width: img.naturalWidth,
+      height: img.naturalHeight,
+      close: () => URL.revokeObjectURL(url),
+    };
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    throw error;
+  }
+}
+
+/**
+ * Bakes a photo filter into the image pixels. The gallery shows filters with
+ * CSS, so a plain fetch would download the unfiltered original. Returns a JPEG
+ * blob that matches what the guest sees on screen.
+ */
+export async function applyCssFilterToBlob(blob, css) {
+  if (!css || css === 'none') return blob;
+  const decoded = await decodeImageBlob(blob);
+  try {
+    // Older phones cannot make a canvas bigger than about 16 megapixels.
+    const scale = Math.min(1, 4096 / Math.max(decoded.width || 1, decoded.height || 1));
+    const width = Math.max(1, Math.round(decoded.width * scale));
+    const height = Math.max(1, Math.round(decoded.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('This browser cannot apply the filter.');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+    if ('filter' in ctx) {
+      ctx.filter = css;
+      ctx.drawImage(decoded.source, 0, 0, width, height);
+      ctx.filter = 'none';
+    } else {
+      ctx.drawImage(decoded.source, 0, 0, width, height);
+      const ops = parseCssFilters(css);
+      if (ops.length) applyPixelFilters(ctx, width, height, ops);
+    }
+    const out = await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        (result) => (result ? resolve(result) : reject(new Error('The filtered photo could not be saved.'))),
+        'image/jpeg',
+        0.92,
+      );
+    });
+    return out;
+  } finally {
+    decoded.close();
+  }
+}
+
+/** Applies the item's filter to a photo blob; videos and unfiltered photos pass through. */
+export async function prepareMediaBlob(blob, item) {
+  if (!item || item.type === 'video') return blob;
+  const css = filterCss(item.filter_name);
+  if (!css || css === 'none') return blob;
+  try {
+    return await applyCssFilterToBlob(blob, css);
+  } catch {
+    return blob;
+  }
+}
+
 /** Hands a blob to the browser as a download; returns what it saved. */
 export function saveBlob(blob, fileName) {
   const url = URL.createObjectURL(blob);
@@ -119,7 +304,8 @@ export async function saveItem({ item, kind = 'media', guestName, eventName = ''
     const blob = await noteCardToBlob(canvas, { format: 'png' });
     return saveBlob(blob, noteDownloadName(item, index, guestName));
   }
-  const blob = await fetchBlob(item.url);
+  const original = await fetchBlob(item.url);
+  const blob = await prepareMediaBlob(original, item);
   return saveBlob(blob, mediaFileName(item, index, guestName));
 }
 
@@ -155,7 +341,8 @@ async function collectGalleryFiles({
     const item = selection.media[index];
     const guestName = guestNameById[item.guest_id];
     try {
-      const blob = await fetchBlob(item.url);
+      const original = await fetchBlob(item.url);
+      const blob = await prepareMediaBlob(original, item);
       files.push({ folder: mediaFolder, name: mediaFileName(item, index, guestName), blob });
     } catch (error) {
       failures.push({ item, reason: error.message });
