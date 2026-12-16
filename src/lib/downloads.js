@@ -18,8 +18,8 @@ export const DOWNLOAD_FILTERS = [
 const FILTER_IDS = DOWNLOAD_FILTERS.map((entry) => entry.id);
 export const NOTE_PREVIEW_CACHE = new Map();
 
-/** More items than this are saved into a named folder when the browser allows it. */
-export const FOLDER_DOWNLOAD_MIN_ITEMS = 3;
+/** Ten or more items are bundled into a folder (or ZIP). Fewer download as separate files. */
+export const FOLDER_DOWNLOAD_MIN_ITEMS = 10;
 
 /** Browsers with the File System Access folder picker (Chrome, Edge on desktop and Android 132+). */
 export function folderSavingSupported() {
@@ -183,6 +183,44 @@ async function collectGalleryFiles({
   }
 
   return { files, total, failures };
+}
+
+/**
+ * Fewer than ten items: hands each file to the browser as its own download, so
+ * the photos land straight in the device's Downloads folder. A short gap
+ * between files lets the browser start one before the next arrives.
+ */
+export async function saveGalleryFiles({
+  media = [],
+  notes = [],
+  filter = 'all',
+  guestNameById = {},
+  eventName = '',
+  onProgress = () => {},
+} = {}) {
+  const { files, total, failures } = await collectGalleryFiles({
+    media,
+    notes,
+    filter,
+    guestNameById,
+    eventName,
+    onProgress,
+  });
+
+  for (let index = 0; index < files.length; index += 1) {
+    const file = files[index];
+    saveBlob(file.blob, file.name);
+    onProgress({
+      done: total,
+      total,
+      label: `Saving ${index + 1} of ${files.length} to your downloads…`,
+    });
+    if (index < files.length - 1) {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    }
+  }
+
+  return { total, included: total - failures.length, failures };
 }
 
 /**

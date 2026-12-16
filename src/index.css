@@ -330,7 +330,9 @@ select,
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.oge-page-in { animation: oge-page-in 260ms ease-out both; }
+/* No fill mode: keeping the end transform would turn the page wrapper into a
+   containing block for fixed children after the animation ends. */
+.oge-page-in { animation: oge-page-in 260ms ease-out; }
 
 /* --- Feed cards arriving ---------------------------------------------- */
 @keyframes oge-post-in {

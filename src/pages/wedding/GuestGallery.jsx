@@ -24,6 +24,7 @@ import {
   FOLDER_DOWNLOAD_MIN_ITEMS,
   folderSavingSupported,
   saveBlob,
+  saveGalleryFiles,
   saveGalleryToFolder,
 } from '../../lib/downloads.js';
 
@@ -198,11 +199,34 @@ export default function GuestGallery() {
     const counts = downloadCounts({ media, notes });
     const selectedCount =
       filter === 'media' ? counts.media : filter === 'notes' ? counts.notes : counts.all;
-    // More than two items go into a named folder inside the folder the guest
-    // picks (the picker starts in Downloads), so the files are easy to find.
-    const useFolder = selectedCount >= FOLDER_DOWNLOAD_MIN_ITEMS && folderSavingSupported();
-    setSaveProgress({ done: 0, total: 0, label: useFolder ? 'Choose a folder…' : 'Packing…' });
+    // Fewer than ten items download as separate files into Downloads. Ten or
+    // more go into a named folder (the picker starts in Downloads), or a ZIP
+    // when the browser has no folder picker.
+    const useIndividual = selectedCount < FOLDER_DOWNLOAD_MIN_ITEMS;
+    const useFolder = !useIndividual && folderSavingSupported();
+    setSaveProgress({
+      done: 0,
+      total: 0,
+      label: useIndividual ? 'Preparing…' : useFolder ? 'Choose a folder…' : 'Packing…',
+    });
     try {
+      if (useIndividual) {
+        const saved = await saveGalleryFiles({
+          media,
+          notes,
+          filter,
+          guestNameById,
+          eventName: names,
+          onProgress: setSaveProgress,
+        });
+        setSaveResult({
+          individual: true,
+          total: saved.total,
+          included: saved.included,
+          failures: saved.failures.length,
+        });
+        return;
+      }
       if (useFolder) {
         const saved = await saveGalleryToFolder({
           media,

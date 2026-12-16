@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { CardsIcon, GridIcon, NoteIcon } from './icons.jsx';
 
 // Order is authoritative — Gallery is first and is the landing tab.
@@ -10,7 +11,9 @@ export const TABS = [
 export const DEFAULT_TAB = TABS[0].id;
 
 export default function BottomNav({ active, onChange }) {
-  return (
+  // Portaled to <body> so no animated or transformed page wrapper can become
+  // the containing block. The nav must stay pinned to the screen at all times.
+  return createPortal(
     <nav
       aria-label="Gallery sections"
       className="fixed inset-x-0 bottom-0 z-30 border-t border-brown/10 bg-cream/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
@@ -44,6 +47,7 @@ export default function BottomNav({ active, onChange }) {
           );
         })}
       </div>
-    </nav>
+    </nav>,
+    document.body,
   );
 }

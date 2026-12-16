@@ -9,6 +9,7 @@ import {
   FOLDER_DOWNLOAD_MIN_ITEMS,
   folderSavingSupported,
   saveBlob,
+  saveGalleryFiles,
   saveGalleryToFolder,
 } from '../../lib/downloads.js';
 import NoteCardViewer, { NoteCardTile, useNoteCardImage } from './NoteCard.jsx';
@@ -314,13 +315,30 @@ export default function GuestAlbums({
     const pickedNotes = active.notes.filter((note) => selectedIds.has(noteKey(note)));
     const pickedCount = pickedMedia.length + pickedNotes.length;
     if (!pickedCount) return;
-    // More than two items: let the guest pick where to save (the picker starts
-    // in Downloads), then create a named folder there for the files.
-    const useFolder = pickedCount >= FOLDER_DOWNLOAD_MIN_ITEMS && folderSavingSupported();
+    // Fewer than ten items download as separate files into Downloads. Ten or
+    // more go into a named folder the guest picks (the picker starts in
+    // Downloads), or a ZIP when the browser has no folder picker.
+    const useIndividual = pickedCount < FOLDER_DOWNLOAD_MIN_ITEMS;
+    const useFolder = !useIndividual && folderSavingSupported();
     setSaving(true);
     setSaveError(null);
     setSaveInfo(null);
     try {
+      if (useIndividual) {
+        const saved = await saveGalleryFiles({
+          media: pickedMedia,
+          notes: pickedNotes,
+          filter: 'all',
+          guestNameById,
+          eventName,
+        });
+        setSaveInfo(
+          `Saved ${saved.included === saved.total ? `all ${saved.total}` : `${saved.included} of ${saved.total}`} item${saved.total === 1 ? '' : 's'} as separate files in your downloads.${saved.failures ? ` ${saved.failures} could not be fetched.` : ''}`,
+        );
+        setSelecting(false);
+        setSelectedIds(new Set());
+        return;
+      }
       if (useFolder) {
         const saved = await saveGalleryToFolder({
           media: pickedMedia,

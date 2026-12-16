@@ -27,7 +27,8 @@ export default function DownloadModal({ open, onClose, media = [], notes = [], b
   }, [open, counts.media]);
 
   const selected = optionCount(filter, counts);
-  const willUseFolder = selected >= FOLDER_DOWNLOAD_MIN_ITEMS && folderSavingSupported();
+  const willBundle = selected >= FOLDER_DOWNLOAD_MIN_ITEMS;
+  const willUseFolder = willBundle && folderSavingSupported();
   const percent = progress && progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
 
   return (
@@ -46,9 +47,11 @@ export default function DownloadModal({ open, onClose, media = [], notes = [], b
               ? result.error
               : result.folder
                 ? `${result.included === result.total ? `Saved all ${result.total}` : `Saved ${result.included} of ${result.total}`} item${result.total === 1 ? '' : 's'} in the folder “${result.folder}”.${result.failures ? ` ${result.failures} could not be fetched.` : ''}`
-                : result.failures
-                  ? `Saved ${result.included} of ${result.total} items. ${result.failures} could not be fetched.`
-                  : `Saved all ${result.total} item${result.total === 1 ? '' : 's'} as one ZIP file in your downloads.`}
+                : result.individual
+                  ? `${result.included === result.total ? `Saved all ${result.total}` : `Saved ${result.included} of ${result.total}`} item${result.total === 1 ? '' : 's'} as separate files in your downloads.${result.failures ? ` ${result.failures} could not be fetched.` : ''}`
+                  : result.failures
+                    ? `Saved ${result.included} of ${result.total} items. ${result.failures} could not be fetched.`
+                    : `Saved all ${result.total} item${result.total === 1 ? '' : 's'} as one ZIP file in your downloads.`}
           </p>
           {result.folder && (
             <p className="text-xs leading-snug text-brown/50">
@@ -120,7 +123,9 @@ export default function DownloadModal({ open, onClose, media = [], notes = [], b
           >
             {willUseFolder
               ? `Save ${selected} item${selected === 1 ? '' : 's'} in a folder`
-              : `Download ${selected} item${selected === 1 ? '' : 's'}`}
+              : willBundle
+                ? `Download ${selected} item${selected === 1 ? '' : 's'} as ZIP`
+                : `Download ${selected} item${selected === 1 ? '' : 's'}`}
           </button>
         </>
       )}
